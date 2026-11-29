@@ -4,6 +4,7 @@ import { DEFAULT_ENGINE, SEARCH_ENGINES, isSearchEngine } from '@shared/links'
 import { APP_WINDOW, ON_LINUX } from '../appwindow'
 import { DOCK_CYCLE } from './Header'
 import { RANK_EVERY_CHOICES, everyMsOf, everyWords } from '@shared/ranking'
+import { buildWords, isBehind, newestBuild } from '@shared/build'
 
 /**
  * Settings, to click: "in settings you can see the devices you're paired
@@ -127,6 +128,23 @@ export function SettingsTab({
     }
   }, [syncTick, refresh])
 
+  /* Which build is newest across the network, and what the Sync row says. */
+  const newest = newestBuild([sync?.me.build, ...(sync?.peers ?? []).map((p) => p.build)])
+  const behind = (sync?.peers ?? []).filter((p) => isBehind(p.build, newest)).map((p) => p.name)
+  if (isBehind(sync?.me.build, newest)) behind.unshift('this device')
+  const unknown = (sync?.peers ?? []).filter((p) => !p.build).map((p) => p.name)
+  const syncSub = [
+    `skills${settings.shareSettings ?? true ? ', settings' : ''}${settings.shareVoice ? ' and your voice' : ''}, with every device above${sync?.github.on && sync.github.token ? ' and GitHub' : ''}`,
+    behind.length
+      ? `${behind.join(', ')} ${behind.length === 1 ? 'is' : 'are'} behind - Update brings ${behind.length === 1 ? 'it' : 'them'} to ${buildWords(newest)}`
+      : sync?.peers.length && !unknown.length
+        ? 'all on the same version'
+        : '',
+    unknown.length ? `${unknown.join(', ')} ${unknown.length === 1 ? 'needs' : 'need'} one update by hand before ${unknown.length === 1 ? 'it says' : 'they say'} its version` : ''
+  ]
+    .filter(Boolean)
+    .join('. ')
+
   const run = async (what: string, req: Parameters<typeof window.wumpy.skills.sync>[0]): Promise<string | null> => {
     setWorking(what)
     try {
@@ -244,7 +262,20 @@ export function SettingsTab({
                 ) : (
                   <>
                     <span className="device-name">{sync.me.name}</span>
-                    <span className="set-sub">this device{sync.me.name !== sync.me.host ? ` (${sync.me.host})` : ''}</span>
+                    <span className="set-sub">
+                      this device{sync.me.name !== sync.me.host ? ` (${sync.me.host})` : ''} · {buildWords(sync.me.build)}
+                    </span>
+                    {isBehind(sync.me.build, newest) && (
+                      <button
+                        type="button"
+                        className="btn btn-accent"
+                        disabled={working !== null}
+                        title={`Another device runs a newer build (${buildWords(newest)})`}
+                        onClick={() => void run('update', { action: 'update', arg: sync.me.id })}
+                      >
+                        {working === 'update' ? 'Updating…' : 'Update'}
+                      </button>
+                    )}
                     <button type="button" className="btn btn-quiet" disabled={working !== null} onClick={() => setNaming({ id: sync.me.id, text: sync.me.name })}>
                       Rename
                     </button>
@@ -262,10 +293,21 @@ export function SettingsTab({
                     <span className="device-name" title={p.name !== p.host ? `It calls itself ${p.host}` : undefined}>
                       {p.name}
                     </span>
-                    <span className="set-sub">
+                    <span className="set-sub" title={p.build ? undefined : 'It runs a Wumpy from before devices said their version. Update it once on the device itself.'}>
                       {ago(p.synced)}
-                      {p.via ? ` · met through ${p.via}` : ''}
+                      {p.via ? ` · met through ${p.via}` : ''} · {buildWords(p.build)}
                     </span>
+                    {isBehind(p.build, newest) && (
+                      <button
+                        type="button"
+                        className="btn btn-accent"
+                        disabled={working !== null}
+                        title={`Asks ${p.name} to update itself to the newest build (${buildWords(newest)}); it restarts when it is done`}
+                        onClick={() => void run(`update:${p.id}`, { action: 'update', arg: p.id })}
+                      >
+                        {working === `update:${p.id}` ? 'Asking…' : 'Update'}
+                      </button>
+                    )}
                     <button type="button" className="btn btn-quiet" disabled={working !== null} onClick={() => setNaming({ id: p.id, text: p.name })}>
                       Rename
                     </button>
@@ -318,6 +360,22 @@ export function SettingsTab({
         ) : (
           <p className="set-sub set-note">No devices paired yet. Pair one, and it brings the rest of your devices with it.</p>
         )}
+        {/*
+         * Up here, under the devices it syncs with. It was at the bottom of
+         * the section, under "Through GitHub", and read as GitHub's own:
+         * "I can't sync settings, I can't see the button."
+         */}
+        <Row what="Sync" sub={syncSub}>
+          <button
+            type="button"
+            className="btn btn-accent"
+            disabled={working !== null || !((sync?.wifi && sync.peers.length) || (sync?.github.on && sync.github.token))}
+            onClick={() => void run('now', { action: 'now' })}
+          >
+            {working === 'now' ? 'Syncing…' : 'Sync now'}
+          </button>
+        </Row>
+        {said && <p className={`set-said set-note ${said.bad ? 'is-bad' : ''}`}>{said.text}</p>}
         <Row what="Share my settings" sub="model, voice, thinking, search and the like, newest change wins — not the window, hotkeys or approvals">
           <Toggle on={settings.shareSettings ?? true} label="Share my settings with my devices" onChange={toggle('shareSettings')} />
         </Row>
@@ -389,17 +447,6 @@ export function SettingsTab({
             </button>
           </div>
         )}
-        <div className="pair-row">
-          <button
-            type="button"
-            className="btn"
-            disabled={working !== null || !((sync?.wifi && sync.peers.length) || (sync?.github.on && sync.github.token))}
-            onClick={() => void run('now', { action: 'now' })}
-          >
-            {working === 'now' ? 'Syncing…' : 'Sync now'}
-          </button>
-          {said && <span className={`set-said ${said.bad ? 'is-bad' : ''}`}>{said.text}</span>}
-        </div>
       </section>
 
       <section className="set-section">

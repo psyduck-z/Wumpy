@@ -73,6 +73,12 @@ function store() {
 
 const udp = { a: 47900 + Math.floor(Math.random() * 50), b: 47960 + Math.floor(Math.random() * 30), c: 47995 }
 const notes = []
+/* Which build each says it runs, and who was asked to update ("also allow us to sync versions"). */
+const builds = {
+  desk: { version: '0.1.0', commit: 'aaaaaaa', committed: '2026-11-29T10:00:00+11:00', platform: 'linux' },
+  laptop: { version: '0.1.90', commit: 'bbbbbbb', committed: '2026-11-28T10:00:00+11:00', platform: 'win32' }
+}
+const updates = []
 function device(name, port, others, st) {
   const lan = new L.LanSync({
     dir: mkdtempSync(join(root, `${name}-`)),
@@ -84,7 +90,9 @@ function device(name, port, others, st) {
     port: 0,
     udpPort: port,
     targets: () => others.map((p) => ({ address: '127.0.0.1', port: p })),
-    quick: true
+    quick: true,
+    build: () => builds[name] ?? null,
+    update: (from) => updates.push(`${name} asked by ${from}`)
   })
   return lan
 }
@@ -133,6 +141,29 @@ check('a deletion follows', await until(() => !sb.skills.has('recipe')), true)
 check('and nothing else was lost', [[...sa.skills.keys()].sort(), [...sb.skills.keys()].sort()], [['hangman', 'standup'], ['hangman', 'standup']])
 const now = await A.syncAll()
 check('/sync now: up to date', now.map((r) => r.message), ['up to date'])
+
+/* Versions: each tells the other its build as they sync. */
+check('each knows which build the other runs', [A.peers()[0].build?.commit, B.peers()[0].build?.commit], ['bbbbbbb', 'aaaaaaa'])
+const asked = await A.askUpdate('laptop')
+check('a device can be asked to update', [asked.ok, asked.message], [true, 'Asked **laptop** to update itself. It restarts on its own when it is done.'])
+check('and it is, once the sync is over', await until(() => updates.includes('laptop asked by desk')), true)
+check('only that one', updates.filter((u) => u.startsWith('desk')).length, 0)
+check('nobody by that name, nothing asked', (await A.askUpdate('nobody')).ok, false)
+{
+  const out = join(process.cwd(), '.build-check.mjs')
+  await build({ entryPoints: ['src/shared/build.ts'], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'error' })
+  const Bd = await import(pathToFileURL(out).href)
+  rmSync(out, { force: true })
+  const newest = Bd.newestBuild([builds.desk, builds.laptop, null])
+  check('newest is by when the commit was made, not the version number', newest.commit, 'aaaaaaa')
+  check('so the laptop is behind, though it says 0.1.90', Bd.isBehind(builds.laptop, newest), true)
+  check('and the desk is not', Bd.isBehind(builds.desk, newest), false)
+  check('the same commit is the same build', Bd.compareBuilds(builds.desk, { ...builds.desk, version: '9' }), 0)
+  check('an unknown build is not called behind', Bd.isBehind(null, newest), false)
+  check('a build from the wire is checked', Bd.readBuild({ version: 'x'.repeat(99), commit: 'not-hex!', committed: 'yesterday' }), { version: 'x'.repeat(32), commit: '', committed: '', platform: '' })
+  check('nothing is no build', Bd.readBuild('0.1.0'), null)
+  check('the row says version, commit and day', Bd.buildWords(builds.laptop), '0.1.90 · bbbbbbb, 28 Nov')
+}
 
 /* Somebody else on the Wi-Fi, never paired. */
 const sc = store()

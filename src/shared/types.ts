@@ -772,9 +772,9 @@ export interface WumpySettings {
 export interface SyncInfo {
   wifi: boolean
   /** `name` is what they call it (a rename), `host` what it calls itself; `via`, the device that introduced it. */
-  peers: Array<{ id: string; name: string; host: string; synced?: number; here: boolean; via?: string }>
-  /** This device, as the network calls it. */
-  me: { id: string; name: string; host: string }
+  peers: Array<{ id: string; name: string; host: string; synced?: number; here: boolean; via?: string; build?: import('./build').Build }>
+  /** This device, as the network calls it, and the build it runs. */
+  me: { id: string; name: string; host: string; build?: import('./build').Build }
   github: { on: boolean; account?: string; token: boolean }
   /** Whether the firewall lets the other devices in; `reached`, proof that one did. */
   firewall: import('./firewall').FirewallVerdict & { reached?: { at: number; from: string } }

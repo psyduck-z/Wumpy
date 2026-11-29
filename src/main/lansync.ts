@@ -51,6 +51,7 @@ import { join } from 'node:path'
 import { writeAtomic } from './atomic'
 import { parseSkill } from '@shared/skills'
 import { plan, summary } from '@shared/skillsync'
+import { readBuild, type Build } from '@shared/build'
 
 /**
  * Whether what came over the wire may be handed to the store at all.
@@ -334,6 +335,8 @@ interface Peer {
   /** The device that introduced it, by id (its name then, for one since forgotten); none for a pairing with a code. */
   via?: string
   viaId?: string
+  /** Which build it said it runs, at the last sync (@shared/build). */
+  build?: Build
 }
 
 /**
@@ -396,6 +399,14 @@ export interface LanOptions {
   targets?: () => Array<{ address: string; port: number }>
   /** Shorter waits, for the check. */
   quick?: boolean
+  /** Which build this device runs, told to each device it syncs with. */
+  build?: () => Build | null
+  /**
+   * Another device asked this one to update itself ("also allow us to sync
+   * versions"). Run after the sync it came in on has finished, because an
+   * update can take minutes and ends in a restart.
+   */
+  update?: (from: string) => void
 }
 
 export interface LanResult {
@@ -484,14 +495,15 @@ export class LanSync {
     return this.st.id
   }
 
-  peers(): Array<{ id: string; name: string; host: string; synced?: number; here: boolean; via?: string }> {
+  peers(): Array<{ id: string; name: string; host: string; synced?: number; here: boolean; via?: string; build?: Build }> {
     return this.st.peers.map((p) => ({
       id: p.id,
       name: this.nameOf(p.id, p.name),
       host: p.name,
       synced: p.synced,
       here: this.heardRecently(p.id),
-      via: p.viaId ? this.nameOf(p.viaId, this.st.peers.find((v) => v.id === p.viaId)?.name ?? p.via ?? '') || undefined : p.via
+      via: p.viaId ? this.nameOf(p.viaId, this.st.peers.find((v) => v.id === p.viaId)?.name ?? p.via ?? '') || undefined : p.via,
+      ...(p.build ? { build: p.build } : {})
     }))
   }
 
@@ -1061,13 +1073,24 @@ export class LanSync {
   }
 
   /** Every paired device that can be reached, now. */
+  /**
+   * Asks a paired device to update itself, in the course of a sync with it.
+   * Only a device new enough to understand the request is asked; an older
+   * one has to be updated by hand once, and the answer says so.
+   */
+  async askUpdate(which: string): Promise<LanResult> {
+    const peer = this.st.peers.find((p) => p.id === which || this.nameOf(p.id, p.name).toLowerCase() === which.toLowerCase())
+    if (!peer) return { ok: false, changed: false, message: `No paired device called “${which}”.` }
+    return this.syncWith(peer, true)
+  }
+
   async syncAll(): Promise<LanResult[]> {
     const out: LanResult[] = []
     for (const p of [...this.st.peers]) if (this.still(p)) out.push(await this.syncWith(p))
     return out
   }
 
-  private async syncWith(peer: Peer): Promise<LanResult> {
+  private async syncWith(peer: Peer, askUpdate = false): Promise<LanResult> {
     const fail = (why: string): LanResult => ({ ok: false, changed: false, message: why, peer: this.nameOf(peer.id, peer.name) })
     const h = this.heard.get(peer.id)
     const address = h?.address ?? peer.addr
@@ -1100,6 +1123,24 @@ export class LanSync {
         this.meet(back.meet, peer)
         const mine = this.meetsFor(peer, back)
         if ((await wire.ask({ t: 'meet', meet: mine.meets }))?.ok === true) this.told(peer, mine.intros)
+      }
+      /* Which build each runs - only with a Wumpy that says it knows the
+         word, since an older one ends the session at a message it has not
+         heard of. And, when asked for, the request to update. */
+      let updateAsked: boolean | null = null
+      if (ready.ver === 1) {
+        const back = await wire.ask({ t: 'build', build: this.o.build?.() ?? null })
+        if (back?.t !== 'build') return fail('stopped answering')
+        const theirs = readBuild(back.build)
+        if (theirs) peer.build = theirs
+        if (askUpdate) updateAsked = (await wire.ask({ t: 'update' }))?.ok === true
+      }
+      if (askUpdate && updateAsked !== true) {
+        return fail(
+          updateAsked === null
+            ? 'it runs a Wumpy too old to be asked; update it once on the device itself'
+            : 'it would not take the request'
+        )
       }
 
       const base = { ...peer.base }
@@ -1157,8 +1198,13 @@ export class LanSync {
       this.save()
       if (changed) this.o.changed()
       const line = summary(steps).line
-      this.o.log(`[skills] wifi sync with ${this.nameOf(peer.id, peer.name)}: ${line}`)
-      return { ok: true, changed, message: line, peer: this.nameOf(peer.id, peer.name) }
+      this.o.log(`[skills] wifi sync with ${this.nameOf(peer.id, peer.name)}: ${line}${askUpdate ? '; asked it to update' : ''}`)
+      return {
+        ok: true,
+        changed,
+        message: askUpdate ? `Asked **${this.nameOf(peer.id, peer.name)}** to update itself. It restarts on its own when it is done.` : line,
+        peer: this.nameOf(peer.id, peer.name)
+      }
     } catch (err) {
       return fail(String((err as Error)?.message ?? err).slice(0, 120))
     } finally {
@@ -1194,8 +1240,10 @@ export class LanSync {
     this.busy = true
     let changed = false
     let sent: Intro[] = []
+    let updateFor: string | null = null
     try {
-      wire.send({ t: 'ready', mesh: 1 })
+      /* ver: 1 - this one knows `build` and `update`. */
+      wire.send({ t: 'ready', mesh: 1, ver: 1 })
       for (;;) {
         const m = await wire.next()
         if (!m) return
@@ -1212,6 +1260,14 @@ export class LanSync {
           this.told(peer, sent)
           this.meet(m.meet, peer)
           wire.send({ t: 'ok', ok: true })
+        } else if (m.t === 'build') {
+          const theirs = readBuild(m.build)
+          if (theirs) peer.build = theirs
+          wire.send({ t: 'build', build: this.o.build?.() ?? null })
+        } else if (m.t === 'update') {
+          /* Taken, and done once this session is over: see LanOptions.update. */
+          updateFor = this.o.update ? this.nameOf(peer.id, peer.name) : null
+          wire.send({ t: 'ok', ok: updateFor !== null })
         } else if (m.t === 'view') {
           const also = new Set(Array.isArray(m.also) ? m.also.map(String) : [])
           const v = this.o.store.syncView(also)
@@ -1244,6 +1300,11 @@ export class LanSync {
       this.busy = false
       wire.close()
       if (changed) this.o.changed()
+      if (updateFor !== null) {
+        this.o.log(`[skills] ${updateFor} asked this device to update`)
+        const from = updateFor
+        setTimeout(() => this.o.update?.(from), 300)
+      }
     }
   }
 }

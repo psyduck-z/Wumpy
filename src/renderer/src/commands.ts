@@ -123,7 +123,7 @@ export type CommandAction =
   /** `/skills` — list them; `/skills new <what>`, `/skills folder`. */
   | { kind: 'skills'; ask: string }
   /** `/sync` — skills on every device: now, on, off, or `key <token>`. */
-  | { kind: 'sync'; action: 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename'; token: string; arg?: string; to?: string }
+  | { kind: 'sync'; action: 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename' | 'update'; token: string; arg?: string; to?: string }
   /** Send to the model, but wrapped in a prompt that shapes the answer. */
   | { kind: 'prompt'; text: string; label: string }
 
@@ -857,7 +857,7 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
   {
     name: 'sync',
     hint: 'Share your skills (and settings) between your devices: over Wi-Fi (pair once), or a gist on your GitHub account',
-    arg: 'pair [code] | unpair [device] | rename <device> to <name> | on | off | status | key <token>',
+    arg: 'pair [code] | unpair [device] | update [device] | rename <device> to <name> | on | off | status | key <token>',
     run: (arg) => {
       const [word, ...rest] = (arg ?? '').trim().split(/\s+/)
       const w = (word ?? '').toLowerCase()
@@ -866,6 +866,8 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
       if (w === 'key' || w === 'token') return { kind: 'sync', action: 'key', token: rest.join('').trim() }
       if (w === 'pair') return { kind: 'sync', action: 'pair', token: '', arg: rest.join(' ').trim() }
       if (w === 'unpair' || w === 'forget') return { kind: 'sync', action: 'unpair', token: '', arg: rest.join(' ').trim() }
+      /* "Also allow us to sync versions": /sync update desk asks desk to update itself. */
+      if (w === 'update' || w === 'upgrade') return { kind: 'sync', action: 'update', token: '', arg: rest.join(' ').trim() }
       if (w === 'rename' || w === 'name' || w === 'call') {
         /* "/sync rename desk to Work laptop"; "/sync rename this to Personal laptop". */
         const m = /^(.+?)\s+(?:to|as)\s+(.*)$/i.exec(rest.join(' ').trim())
@@ -874,7 +876,7 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
       }
       return {
         kind: 'error',
-        message: 'Usage: `/sync`, `/sync pair [code]`, `/sync unpair [device]`, `/sync rename <device> to <name>`, `/sync on`, `/sync off`, `/sync status`, `/sync key <token>`.'
+        message: 'Usage: `/sync`, `/sync pair [code]`, `/sync unpair [device]`, `/sync update [device]`, `/sync rename <device> to <name>`, `/sync on`, `/sync off`, `/sync status`, `/sync key <token>`.'
       }
     }
   },

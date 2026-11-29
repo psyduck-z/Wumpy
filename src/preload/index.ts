@@ -265,7 +265,7 @@ const api = {
     folder: (open: boolean): Promise<string> => ipcRenderer.invoke(IPC.skillFolder, open),
     /** Skills on every device: over Wi-Fi (main/lansync.ts) and GitHub (main/skillsync.ts). */
     sync: (req: {
-      action: 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename'
+      action: 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename' | 'update'
       token?: string
       arg?: string
       /** For `rename`: the new name ("" goes back to the device's own). */

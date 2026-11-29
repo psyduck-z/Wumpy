@@ -124,6 +124,7 @@ import { LinuxDesktop } from './linuxdesktop'
 import { readPlan } from '@shared/steps'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
+import { readBuild, type Build } from '@shared/build'
 import {
   PROVIDERS,
   eyeReady,
@@ -2776,6 +2777,15 @@ ${command}`
                 : 'Nothing is paired.'
           )
         }
+        case 'update': {
+          /* This device, by its own id or "this": the same as /update. */
+          if (!arg || arg === lanSync.me().id || /^(this|me|here)$/i.test(arg)) {
+            const r = await updateNow(false)
+            return reply(r.ok, r.message)
+          }
+          const r = await lanSync.askUpdate(arg)
+          return reply(r.ok, r.ok ? r.message : `**${r.peer ?? arg}**: ${r.message}.`)
+        }
         case 'rename': {
           const to = String(req?.to ?? '').trim()
           if (!arg) return reply(false, 'Which device: `/sync rename desk to Work laptop`.')
@@ -2847,8 +2857,8 @@ ${command}`
     IPC.syncInfo,
     async (): Promise<SyncInfo> => ({
       wifi: settings.get('lanSync') !== false,
-      peers: lanSync.peers().map(({ id, name, host, synced, here, via }) => ({ id, name, host, synced, here, via })),
-      me: lanSync.me(),
+      peers: lanSync.peers().map(({ id, name, host, synced, here, via, build }) => ({ id, name, host, synced, here, via, ...(build ? { build: readBuild(build) ?? undefined } : {}) })),
+      me: { ...lanSync.me(), build: myBuild() },
       github: { on: settings.get('skillSync') === true, account: skillSync.status().account, token: Boolean(await skillSync.token()) },
       /* A minute old at most: on Windows the check is a PowerShell, and Settings asks every ten seconds. */
       firewall: { ...(await firewallNow(60_000)), reached: lanSync.reached() ?? undefined }
@@ -3193,6 +3203,18 @@ void app.whenReady().then(async () => {
     note: (text) => {
       journal.add('skill', text.replace(/\*\*/g, ''))
       panel?.send(IPC.syncNote, text)
+    },
+    build: () => myBuild(),
+    /* Another device asked: "also allow us to sync versions". The same as
+       typing /update here, said in the panel and the timeline. */
+    update: (from) => {
+      const line = `**${from}** asked this device to update.`
+      journal.add('skill', line.replace(/\*\*/g, ''))
+      panel?.send(IPC.syncNote, line)
+      void updateNow(false).then((r) => {
+        console.log(`[wumpy] update asked by ${from}: ${r.message}`)
+        panel?.send(IPC.syncNote, r.message)
+      })
     },
     seal: (secret) => (storesSecurely() ? `enc:${safeStorage.encryptString(secret).toString('base64')}` : null),
     open: (sealed) => {
@@ -3621,7 +3643,7 @@ async function firewallAtStart(): Promise<void> {
   }
 }
 
-type SyncAction = 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename'
+type SyncAction = 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename' | 'update'
 type SyncReply = { ok: boolean; on: boolean; message: string; changed: boolean; account?: string }
 
 /** The panel's window on Windows: an administrator prompt asked for on its behalf opens in front of it. */
@@ -4431,6 +4453,12 @@ async function skillCheck(): Promise<void> {
  * stamped in by electron.vite.config.ts; a run of the sources without a
  * build has neither and says so.
  */
+/** This device's build, as other devices are told it (@shared/build). */
+function myBuild(): Build {
+  const build = typeof __WUMPY_BUILD__ === 'undefined' ? null : __WUMPY_BUILD__
+  return { version: app.getVersion(), commit: build?.commit ?? '', committed: build?.committed ?? '', platform: process.platform }
+}
+
 function versionInfo(): VersionInfo {
   const build = typeof __WUMPY_BUILD__ === 'undefined' ? null : __WUMPY_BUILD__
   let os = `${process.platform} ${osRelease()}`
