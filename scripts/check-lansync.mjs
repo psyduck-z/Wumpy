@@ -75,8 +75,8 @@ const udp = { a: 47900 + Math.floor(Math.random() * 50), b: 47960 + Math.floor(M
 const notes = []
 /* Which build each says it runs, and who was asked to update ("also allow us to sync versions"). */
 const builds = {
-  desk: { version: '0.1.0', commit: 'aaaaaaa', committed: '2026-11-29T10:00:00+11:00', platform: 'linux' },
-  laptop: { version: '0.1.90', commit: 'bbbbbbb', committed: '2026-11-28T10:00:00+11:00', platform: 'win32' }
+  desk: { version: '0.1.0', commit: 'aaaaaaa', committed: '2026-11-29T12:00:00Z', platform: 'linux' },
+  laptop: { version: '0.1.90', commit: 'bbbbbbb', committed: '2026-11-28T12:00:00Z', platform: 'win32' }
 }
 const updates = []
 function device(name, port, others, st) {
@@ -162,7 +162,8 @@ check('nobody by that name, nothing asked', (await A.askUpdate('nobody')).ok, fa
   check('an unknown build is not called behind', Bd.isBehind(null, newest), false)
   check('a build from the wire is checked', Bd.readBuild({ version: 'x'.repeat(99), commit: 'not-hex!', committed: 'yesterday' }), { version: 'x'.repeat(32), commit: '', committed: '', platform: '' })
   check('nothing is no build', Bd.readBuild('0.1.0'), null)
-  check('the row says version, commit and day', Bd.buildWords(builds.laptop), '0.1.90 · bbbbbbb, 28 Nov')
+  /* The day in this machine's own time zone, as the row shows it: CI runs in UTC. */
+  check('the row says version, commit and day', Bd.buildWords(builds.laptop), `0.1.90 · bbbbbbb, ${new Date(builds.laptop.committed).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`)
 }
 
 /* Somebody else on the Wi-Fi, never paired. */
