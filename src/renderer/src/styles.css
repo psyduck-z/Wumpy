@@ -366,6 +366,27 @@ body {
 .btn-quiet:hover:not(:disabled) {
   color: rgb(var(--text));
 }
+.btn-danger {
+  background: rgb(var(--danger));
+  border-color: rgb(var(--danger));
+  color: #fff;
+  font-weight: 600;
+}
+.btn-danger:hover:not(:disabled) {
+  border-color: rgb(var(--danger));
+  filter: brightness(1.08);
+}
+/* "Are you sure?" in place, where the button was. */
+.confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.confirm-ask {
+  font-size: 12.5px;
+  color: rgb(var(--danger));
+}
 .field {
   background: rgb(var(--surface));
   color: rgb(var(--text));

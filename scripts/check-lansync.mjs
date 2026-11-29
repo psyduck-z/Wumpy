@@ -168,6 +168,16 @@ A.stop()
 B.stop()
 C.stop()
 rmSync(root, { recursive: true, force: true })
+/* "Add an "Are you sure" button when removing paired devices." */
+{
+  const tab = (await import('node:fs')).readFileSync('src/renderer/src/components/SettingsTab.tsx', 'utf8')
+  const unpairs = [...tab.matchAll(/run\('unpair'/g)].length
+  check('Unpair only asks first', /onClick=\{\(\) => setConfirming\(p\.id\)\}[\s\S]{0,40}>\s*Unpair/.test(tab), true)
+  check('and only "Yes, unpair" does it', unpairs === 1 && /setConfirming\(null\)\s*void run\('unpair'/.test(tab) && /Yes, unpair/.test(tab), true)
+  check('naming the device, and on all of them', /Unpair \{p\.name\} from all your devices\?/.test(tab), true)
+  check('the keyboard lands on Cancel', /autoFocus onClick=\{\(\) => setConfirming\(null\)\}>\s*Cancel/.test(tab), true)
+  check('no window.confirm, which would freeze the panel', /window\.confirm\(|[^.\w]confirm\(/.test(tab), false)
+}
 if (failed) {
   console.log(`\n${failed} failed`)
   process.exit(1)

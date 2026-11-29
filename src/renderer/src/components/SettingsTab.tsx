@@ -101,6 +101,14 @@ export function SettingsTab({
   const [working, setWorking] = useState<string | null>(null)
   /** The device being renamed (this one's id for this device), and the name being typed. */
   const [naming, setNaming] = useState<{ id: string; text: string } | null>(null)
+  /*
+   * "Add an "Are you sure" button when removing paired devices." Unpairing
+   * takes a device out of the network on every device at once, and was one
+   * click on a quiet button next to Rename. Now that click asks, in the row
+   * itself - not a window.confirm, which would freeze the panel - and only
+   * the second, red button does it.
+   */
+  const [confirming, setConfirming] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
     void window.wumpy.skills.syncInfo().then(setSync).catch(() => undefined)
@@ -261,15 +269,47 @@ export function SettingsTab({
                     <button type="button" className="btn btn-quiet" disabled={working !== null} onClick={() => setNaming({ id: p.id, text: p.name })}>
                       Rename
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-quiet"
-                      disabled={working !== null}
-                      title="Takes it out of your network, on all your devices"
-                      onClick={() => void run('unpair', { action: 'unpair', arg: p.id })}
-                    >
-                      Unpair
-                    </button>
+                    {confirming === p.id ? (
+                      <span
+                        className="confirm"
+                        role="group"
+                        aria-label={`Unpair ${p.name}?`}
+                        onKeyDown={(e) => {
+                          /* Escape backs out of the question, not out of the panel. */
+                          if (e.key === 'Escape') {
+                            e.stopPropagation()
+                            setConfirming(null)
+                          }
+                        }}
+                      >
+                        <span className="confirm-ask">Unpair {p.name} from all your devices?</span>
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          disabled={working !== null}
+                          onClick={() => {
+                            setConfirming(null)
+                            void run('unpair', { action: 'unpair', arg: p.id })
+                          }}
+                        >
+                          Yes, unpair
+                        </button>
+                        {/* The keyboard lands on the safe answer: Enter straight after the first click cancels. */}
+                        <button type="button" className="btn btn-quiet" autoFocus onClick={() => setConfirming(null)}>
+                          Cancel
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-quiet"
+                        disabled={working !== null}
+                        title="Takes it out of your network, on all your devices"
+                        onClick={() => setConfirming(p.id)}
+                      >
+                        Unpair
+                      </button>
+                    )}
                   </>
                 )}
               </li>
