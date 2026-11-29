@@ -9,6 +9,7 @@ import type { RankView, SyncInfo } from '@shared/types'
 import type { FirewallVerdict } from '@shared/firewall'
 import type { EnrolAnswer, VoiceprintState, WhoseAnswer } from '@shared/types'
 import type { Listening } from '@shared/meeting'
+import type { Order } from '@shared/forbid'
 import type { Skill, SkillSummary } from '@shared/skills'
 import type { LookResult } from '../main/look'
 import type {
@@ -138,7 +139,7 @@ const api = {
      * - main never trusts it, because a renderer is reachable from a model's
      * output and a main process is not.
      */
-    run: (body: string): Promise<DesktopResult> => ipcRenderer.invoke(IPC.doRun, { body })
+    run: (body: string, orders: Order[] = []): Promise<DesktopResult> => ipcRenderer.invoke(IPC.doRun, { body, orders })
   },
   search: {
     /** Runs an approved web search. */

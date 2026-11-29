@@ -160,6 +160,7 @@ import logo from './assets/logo.png'
 import { Picker, type PickerProps } from './components/Picker'
 import { firstShown, foldsTranscript, hiddenCount, REVEAL_STEP } from './transcript'
 import { activityFor } from '@shared/activity'
+import { standingOrders, taskLines } from '@shared/forbid'
 import { voiceprintNote } from './voiceprintnote'
 import { VoiceCalibration } from './components/VoiceCalibration'
 
@@ -952,6 +953,8 @@ export default function App(): React.JSX.Element {
               'list either. Say so and ask them to turn it on in settings.'
             ]
           : namedControls(shot)),
+        /* What they asked for and what they forbade, every time: see taskLines. */
+        ...taskLines(chatRef.current.messages),
         ...(trail.length ? ['', ...trail] : []),
         circling ? `${NEWLINE}${circling}` : '',
         halted ? `${NEWLINE}STOP: ${halted}` : ''
@@ -1046,7 +1049,8 @@ function namedControls(shot: Attachment): string[] {
     if (why) {
       return { ran: [], refused: why, stopped: null, problems: [], after: null }
     }
-    return window.wumpy.desktop.run(body)
+    /* What they said not to do goes with the plan, and main holds every step to it. */
+    return window.wumpy.desktop.run(body, standingOrders(chatRef.current.messages))
   }, [])
 
   /**
@@ -1123,6 +1127,8 @@ function namedControls(shot: Attachment): string[] {
           ? 'No picture was taken - you cannot read one. These are the controls on screen now.'
           : '',
       ...(after ? namedControls(after) : []),
+      /* Their request and their "don't"s, so twelve reports in they are still in front of it. */
+      ...taskLines(chatRef.current.messages),
       /* Last, and in this order: where it has been, that it is back
          somewhere it has been, and whether anything further will run. A
          model reads the end of a report; this is the part it has to act

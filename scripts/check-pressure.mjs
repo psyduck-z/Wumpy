@@ -289,7 +289,9 @@ check(
     .filter(({ line }) => line.includes('namedControls(') && !line.includes('function namedControls'))
   check('every control list is written', calls.length, 3)
   /** What may follow a control list, because it is stale once the list is. */
-  const CUTTABLE = [/^\.\.\.\(trail\.length/, /^circling \?/, /^halted \?/]
+  /* taskLines too: the newest report always carries the task and the
+     user's "don't"s again, so an older report losing them loses nothing. */
+  const CUTTABLE = [/^\.\.\.taskLines\(/, /^\.\.\.\(trail\.length/, /^circling \?/, /^halted \?/]
   const trailing = calls.filter(({ i }) => {
     /* Comments and blanks are not content - including the middle lines of a
        block comment, which in this file are prose and start with a word. */

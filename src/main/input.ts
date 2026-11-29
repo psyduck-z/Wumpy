@@ -15,6 +15,7 @@ import {
 } from '@shared/steps'
 import { interference, parseGuard, rebase, windowMoved, type Guard } from '@shared/guard'
 import { aimNote, remember, repeats, type Aim } from '@shared/aim'
+import { breaks, controlAt, isEnter, refusal, type Order } from '@shared/forbid'
 
 /**
  * Driving the desktop: the clicks and keystrokes the model asked for.
@@ -264,7 +265,9 @@ export async function visibleElements(
 export async function runPlan(
   plan: Plan,
   panel: BrowserWindow | null,
-  send: (command: string, timeoutMs?: number) => Promise<string>
+  send: (command: string, timeoutMs?: number) => Promise<string>,
+  /** What the user said not to do (@shared/forbid): a step that would is not run. */
+  orders: readonly Order[] = []
 ): Promise<PlanResult> {
   const frame = lastShot()
   /*
@@ -341,7 +344,30 @@ export async function runPlan(
 
   const ran: StepResult[] = []
   let stopped: string | null = null
+  /*
+   * "I said "don't submit", and it tried to." The controls on screen, read
+   * once and only when something is forbidden and a step clicks a point:
+   * that is the one step whose meaning is not written in the step itself.
+   */
+  let named: Array<{ name: string; x: number; y: number; w?: number; h?: number }> | null = null
+  let forbidden: string | null = null
   for (const step of plan.steps) {
+    if (orders.length) {
+      let presses: string | null = null
+      if (step.kind === 'press' && !step.focusOnly) presses = step.name
+      if (step.kind === 'click' && step.button === 'left' && frame) {
+        named ??= (await visibleElements(send, 200)).elements
+        const at = toScreen(frame, step.x, step.y)
+        presses = controlAt(named, at.x, at.y)
+      }
+      const broken = breaks({ presses, enter: step.kind === 'key' && isEnter(step.chord) }, orders)
+      if (broken) {
+        forbidden = refusal(describe(step), broken)
+        log(`[do] refused ${describe(step)}: the user said ${JSON.stringify(broken.said)}`)
+        break
+      }
+    }
+
     /*
      * Checked before each step rather than after, so the step that would
      * have gone astray is the one that does not happen.
@@ -392,6 +418,14 @@ export async function runPlan(
     if (step.kind !== 'wait') await wait(SETTLE_MS)
   }
 
+  if (forbidden) {
+    return {
+      ran,
+      refused: null,
+      stopped: `Stopped after ${ran.length} of ${plan.steps.length} steps. ${forbidden}`,
+      acting
+    }
+  }
   if (stopped) {
     const left = plan.steps.length - ran.length
     return {

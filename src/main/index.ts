@@ -122,6 +122,7 @@ import { inspectWriteTarget, writeProposedFile } from './writefile'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
 import { readPlan } from '@shared/steps'
+import type { Order } from '@shared/forbid'
 import {
   PROVIDERS,
   eyeReady,
@@ -2356,7 +2357,7 @@ function registerIpc(): void {
    * step reports back. The rest - whether to run at all - is the approval
    * mode, like every other proposal.
    */
-  ipcMain.handle(IPC.doRun, async (_e, req: { body: string }) => {
+  ipcMain.handle(IPC.doRun, async (_e, req: { body: string; orders?: unknown }) => {
     if (!settings.get('browserEnabled')) {
       return {
         ran: [],
@@ -2364,7 +2365,14 @@ function registerIpc(): void {
       }
     }
     const plan = readPlan(req.body)
-    const result = await runPlan(plan, panel.liveWindow(), desktopSend)
+    /* What the user said not to do, read from their typed messages by the
+       renderer (@shared/forbid). Only well-formed ones are kept; a malformed
+       list can only ever forbid less, never permit more than no list. */
+    const orders = (Array.isArray(req.orders) ? req.orders : []).filter(
+      (o): o is Order =>
+        Boolean(o) && typeof o.said === 'string' && ['submit', 'pay', 'delete', 'enter'].includes(o.act)
+    )
+    const result = await runPlan(plan, panel.liveWindow(), desktopSend, orders)
     /*
      * And then look again, always.
      *
