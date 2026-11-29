@@ -9,7 +9,7 @@ your screen, floating above whatever you are working in — including fullscreen
 browsers. Press `Esc` and it is gone.
 
 On **Omarchy** (Arch Linux + Hyprland) it is an ordinary app window that
-Hyprland tiles like any other, with the same tray icon. `Super+Y` opens
+Hyprland tiles like any other, with the same tray icon. `Super+D` opens
 it, takes you to it if it is open on another workspace, and hides it again —
 see [On Omarchy](#on-omarchy).
 It talks to [Ollama](https://ollama.com) on `127.0.0.1`, so nothing you type
@@ -105,7 +105,7 @@ installed while Wumpy is in the tray no longer opens the panel afterwards.
 Bind the shortcut in `~/.config/hypr/bindings.lua`:
 
 ```lua
-o.bind("SUPER + Y", "Wumpy", "wumpy --toggle")
+o.bind("SUPER + D", "Wumpy", "wumpy --toggle")
 ```
 
 `wumpy --toggle` shows or hides the window, `wumpy --voice` starts or ends a spoken
@@ -1385,7 +1385,7 @@ and toggle changes apply immediately; hotkey changes apply on restart.
 
 | Key | Action |
 | --- | --- |
-| `Win+Y` / `Super+Y` | Toggle the panel (also: click the tray icon) |
+| `Win+Y` / `Super+D` | Toggle the panel (also: click the tray icon). Windows keeps `Win+Y` because `Win+D` is its show desktop |
 | `Ctrl+1`–`Ctrl+4` | Jump to Flash / Fast / Thinker / Deep |
 | `Ctrl+D` | Toggle Quick / Developer mode |
 | `Ctrl+N` | New chat |

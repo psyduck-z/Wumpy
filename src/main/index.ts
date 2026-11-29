@@ -1040,16 +1040,22 @@ function applyHotkeys(): void {
 }
 
 /**
- * The letter that, with Super (Win), shows and hides the panel: "change the
- * shortcut to super Y". It was Z. On Linux the Hyprland binding in
- * ~/.config/hypr/bindings.lua is what actually catches it; this is the
- * label, and on Windows the key the helper swallows.
+ * The letter that, with Super (Win), shows and hides the panel. On Linux the
+ * Hyprland binding in ~/.config/hypr/bindings.lua is what actually catches
+ * it and this is only the label; on Windows it is the key the helper
+ * swallows.
+ *
+ * Two letters since "cahnge the shortcurt to super D" (29 November 2026):
+ * Super+D on Linux, where it was free, and still Win+Y on Windows, because
+ * Win+D is Windows' own show-desktop and the hook would take it away from
+ * every window. Before that both were Y ("change the shortcut to super Y"),
+ * and Z before that.
  */
-const TOGGLE_KEY = 'Y'
+const TOGGLE_KEY = process.platform === 'linux' ? 'D' : 'Y'
 
 /**
- * Claims Win+Y through the helper process - the same shortcut Omarchy
- * gets through a Hyprland binding, so it is one combination on every machine.
+ * Claims Win+Y through the helper process. Omarchy gets Super+D through a
+ * Hyprland binding instead - see TOGGLE_KEY for why the two differ.
  * The helper sits below the shell, so the keystroke never reaches anything
  * else (the dedicated Copilot key is still caught too).
  */
@@ -3541,7 +3547,7 @@ app.on('second-instance', (_event, argv) => {
     startVoiceTurn('wumpy --voice')
     return
   }
-  // The shortcut (Super+Y through a Hyprland binding on Linux).
+  // The shortcut (Super+D through a Hyprland binding on Linux).
   if (argv.includes('--toggle')) {
     panel?.toggle()
     return
