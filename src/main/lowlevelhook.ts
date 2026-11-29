@@ -23,8 +23,10 @@ export class LowLevelHook {
   constructor(
     private readonly key: string,
     private readonly onTrigger: () => void,
-    /** Shift must be held too. Wumpy no longer asks for it: Win+Y (Linux uses Super+D: Win+D is Windows' show desktop). */
-    private readonly shift = false
+    /** Shift must be held too. Wumpy no longer asks for it. */
+    private readonly shift = false,
+    /** Alt instead of the Windows key, and no Copilot key: Alt+J is the one shortcut. */
+    private readonly alt = false
   ) {}
 
   /** Resolves true once the helper reports that its hook is installed. */
@@ -43,7 +45,7 @@ export class LowLevelHook {
       try {
         // stdin stays open on purpose: the helper exits when it hits EOF, which
         // guarantees it cannot outlive this process even on a hard crash.
-        const args = [this.key, `--grant-foreground=${process.pid}`, ...(this.shift ? ['--shift'] : [])]
+        const args = [this.key, `--grant-foreground=${process.pid}`, ...(this.shift ? ['--shift'] : []), ...(this.alt ? ['--alt'] : [])]
         this.child = spawn(exe, args, {
           stdio: ['pipe', 'pipe', 'pipe'],
           windowsHide: true

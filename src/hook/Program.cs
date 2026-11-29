@@ -281,6 +281,17 @@ internal static class Program
     private static bool _requireShift;
 
     /// <summary>
+    /// Alt instead of the Windows key (`--alt`): "remove all other shortcuts
+    /// other than ALT J". Alt+J is the one shortcut on every machine, so in
+    /// this mode the Windows key is not watched and the Copilot key is not
+    /// claimed. AltGr arrives as Ctrl+Alt and types characters on European
+    /// layouts, so a press with Ctrl held is left alone.
+    /// </summary>
+    private static bool _alt;
+
+    private const int VK_MENU = 0x12;
+
+    /// <summary>
     /// The key whose current press has already been reported, or 0 for none.
     ///
     /// Auto-repeat is generated below this hook, so holding the combination
@@ -334,6 +345,7 @@ internal static class Program
         }
 
         _requireShift = Array.Exists(args, a => a == "--shift");
+        _alt = Array.Exists(args, a => a == "--alt");
         var key = Array.Find(args, a => a.Length > 0 && !a.StartsWith('-'));
         if (key is not null)
         {
@@ -498,7 +510,7 @@ internal static class Program
         if (!isDown) return Act.Pass;
 
         // The dedicated Copilot key reports as Shift+Win+F23 rather than its own code.
-        var isCopilotKey = vkCode == VK_F23 && winHeld;
+        var isCopilotKey = !_alt && vkCode == VK_F23 && winHeld;
         var isTarget = winHeld && vkCode == _targetVk && (!_requireShift || shiftHeld);
         if (!(isTarget || isCopilotKey)) return Act.Pass;
 
@@ -588,8 +600,12 @@ internal static class Program
          */
         if (!injected && isDown) _lastRealKey = Environment.TickCount64;
 
-        var winHeld = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0
-                      || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+        /* "Held" is the modifier the shortcut uses: the Windows key, or Alt
+           (and not Ctrl, which with Alt is AltGr) in --alt mode. */
+        var winHeld = _alt
+            ? (GetAsyncKeyState(VK_MENU) & 0x8000) != 0 && (GetAsyncKeyState(VK_CONTROL) & 0x8000) == 0
+            : (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0
+              || (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
 
         var shiftHeld = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
         var act = Decide(isDown, isUp, data.vkCode, winHeld, shiftHeld, injected, Environment.TickCount64);
@@ -883,6 +899,23 @@ internal static class Program
         Check("Shift+W without Win is typing", Decide(true, false, 'W', false, true, false, 100) == Act.Pass);
         _targetVk = savedVk;
         _requireShift = false;
+        _firedVk = 0;
+
+        // Alt+J, the only shortcut once Wumpy asks for `J --alt`. "Held" means
+        // Alt there; the Copilot key is no longer claimed.
+        savedVk = _targetVk;
+        _targetVk = 'J';
+        _alt = true;
+        _firedVk = 0;
+        Check("Alt+J reports once", Decide(true, false, 'J', true, false, false, 0) == Act.Toggle);
+        Check("its repeats are swallowed", Decide(true, false, 'J', true, false, false, 30) == Act.Swallow);
+        Check("and its release", Decide(false, true, 'J', true, false, false, 60) == Act.Swallow);
+        _firedVk = 0;
+        Check("J alone is typing", Decide(true, false, 'J', false, false, false, 100) == Act.Pass);
+        _firedVk = 0;
+        Check("the Copilot key is not claimed in Alt mode", Decide(true, false, VK_F23, true, false, false, 200) == Act.Pass);
+        _targetVk = savedVk;
+        _alt = false;
         _firedVk = 0;
 
         // Other keys keep working during the hold.

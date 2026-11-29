@@ -10,6 +10,7 @@ import type { FirewallVerdict } from '@shared/firewall'
 import type { EnrolAnswer, VoiceprintState, WhoseAnswer } from '@shared/types'
 import type { Listening } from '@shared/meeting'
 import type { Order } from '@shared/forbid'
+import type { VersionInfo } from '@shared/version'
 import type { Skill, SkillSummary } from '@shared/skills'
 import type { LookResult } from '../main/look'
 import type {
@@ -442,7 +443,9 @@ const api = {
     onState: (cb: (s: UpdateState) => void) => on<UpdateState>(IPC.updateState, cb),
     check: (): void => ipcRenderer.send(IPC.updateCheck),
     /** `/update`: update now if there is anything to update to (main/updater.ts updateNow). */
-    now: (force: boolean): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(IPC.updateNow, force)
+    now: (force: boolean): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke(IPC.updateNow, force),
+    /** `/version`: which build this is. */
+    version: (): Promise<VersionInfo> => ipcRenderer.invoke(IPC.appVersion)
   },
   music: {
     /** Pause what is playing while Wumpy listens or talks (main/music.ts). */

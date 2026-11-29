@@ -115,6 +115,7 @@ export type CommandAction =
   | { kind: 'quit' }
   /** `/restart` — restart Wumpy and come back to this chat. */
   | { kind: 'restart' }
+  | { kind: 'version' }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -888,6 +889,12 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
         ? { kind: 'skill', name: name.toLowerCase(), args: rest.join(' ') }
         : { kind: 'error', message: 'Usage: /skill <name> <text>. `/skills` lists them.' }
     }
+  },
+  {
+    name: 'version',
+    aliases: ['about'],
+    hint: 'Which version of Wumpy this is: the build, what it runs on, the model, and whether an update is waiting',
+    run: () => ({ kind: 'version' })
   },
   {
     name: 'update',

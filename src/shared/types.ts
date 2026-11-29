@@ -1115,6 +1115,8 @@ export const IPC = {
   /** The panel asks for a look now. */
   updateCheck: 'update:check',
   updateNow: 'update:now',
+  /** `/version`: which build this is (@shared/version). */
+  appVersion: 'app:version',
   /**
    * A line from a listening session, straight into wumpy.log.
    *

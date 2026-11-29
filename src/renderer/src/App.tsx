@@ -161,6 +161,7 @@ import { Picker, type PickerProps } from './components/Picker'
 import { firstShown, foldsTranscript, hiddenCount, REVEAL_STEP } from './transcript'
 import { activityFor } from '@shared/activity'
 import { standingOrders, taskLines } from '@shared/forbid'
+import { versionLines, versionSpoken } from '@shared/version'
 import { voiceprintNote } from './voiceprintnote'
 import { VoiceCalibration } from './components/VoiceCalibration'
 
@@ -2855,6 +2856,12 @@ function namedControls(shot: Attachment): string[] {
             return
           }
           await restartRef.current(why)
+          return
+        }
+        case 'version': {
+          const info = await window.wumpy.update.version()
+          chat.note(versionLines(info).join(NEWLINE))
+          tell(versionSpoken(info))
           return
         }
         case 'update': {

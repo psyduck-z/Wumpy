@@ -1,6 +1,6 @@
 import { deadlineFact, deadlineIn } from '@shared/deadline'
 import { app, clipboard, dialog, ipcMain, nativeImage, safeStorage, session, shell, Tray } from 'electron'
-import { cpus, homedir, hostname } from 'node:os'
+import { cpus, homedir, hostname, release as osRelease, version as osVersion } from 'node:os'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -123,6 +123,7 @@ import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
 import { readPlan } from '@shared/steps'
 import type { Order } from '@shared/forbid'
+import type { VersionInfo } from '@shared/version'
 import {
   PROVIDERS,
   eyeReady,
@@ -1047,42 +1048,39 @@ function applyHotkeys(): void {
 }
 
 /**
- * The letter that, with Super (Win), shows and hides the panel. On Linux the
- * Hyprland binding in ~/.config/hypr/bindings.lua is what actually catches
- * it and this is only the label; on Windows it is the key the helper
- * swallows.
+ * The one shortcut that shows and hides the panel, on every machine: Alt+J.
  *
- * Two letters since "cahnge the shortcurt to super D" (29 November 2026):
- * Super+D on Linux, where it was free, and still Win+Y on Windows, because
- * Win+D is Windows' own show-desktop and the hook would take it away from
- * every window. Before that both were Y ("change the shortcut to super Y"),
- * and Z before that.
+ * "Remove all other shortcuts other than ALT J" (29 November 2026). On Linux
+ * the Hyprland binding in ~/.config/hypr/bindings.lua catches it and this is
+ * the label; on Windows the helper swallows it in --alt mode, which also
+ * stops claiming the Copilot key. It was Super+D / Win+Y the day before, and
+ * Win+Z, Win+Shift+Z, Win+Shift+D and Win+C before that.
  */
-const TOGGLE_KEY = process.platform === 'linux' ? 'D' : 'Y'
+const TOGGLE_KEY = 'J'
+const TOGGLE_LABEL = `Alt+${TOGGLE_KEY}`
 
 /**
- * Claims Win+Y through the helper process. Omarchy gets Super+D through a
- * Hyprland binding instead - see TOGGLE_KEY for why the two differ.
+ * Claims Alt+J through the helper process. Omarchy gets it through a
+ * Hyprland binding instead.
  * The helper sits below the shell, so the keystroke never reaches anything
- * else (the dedicated Copilot key is still caught too).
+ * else. The dedicated Copilot key is no longer claimed.
  */
 async function startLowLevelHook(): Promise<void> {
   /* Linux has no keyboard hook to install: Hyprland owns the keys, and a
      binding there runs `wumpy --toggle` (see the README). */
   if (process.platform === 'linux') {
-    hotkeyState.intercepted = `Super+${TOGGLE_KEY}`
+    hotkeyState.intercepted = TOGGLE_LABEL
     return
   }
-  /* Win+Y, as asked ("change the shortcut to super Y"; it was Win+Z, and
-     Win+Shift+Z before that). Shift is not needed, and Win+Shift+Y still
-     works, since Shift is not refused. The hook swallows the keystroke, so
-     whatever Windows does with Win+Y gives way to Wumpy. */
-  lowLevelHook = new LowLevelHook(TOGGLE_KEY, () => panel.toggle(), false)
+  /* Alt+J, the one shortcut (see TOGGLE_KEY). The hook swallows the
+     keystroke, so whatever an app does with Alt+J gives way to Wumpy, and
+     its Ctrl tap afterwards stops the Alt release opening a menu bar. */
+  lowLevelHook = new LowLevelHook(TOGGLE_KEY, () => panel.toggle(), false, true)
   const ok = await lowLevelHook.start()
-  hotkeyState.intercepted = ok ? `Super+${TOGGLE_KEY}` : null
+  hotkeyState.intercepted = ok ? TOGGLE_LABEL : null
   if (!ok) {
     lowLevelHook = null
-    console.warn(`[wumpy] Win+${TOGGLE_KEY} interception unavailable; use the tray icon`)
+    console.warn(`[wumpy] ${TOGGLE_LABEL} interception unavailable; use the tray icon`)
   } else {
     /**
      * The helper takes the foreground, not Wumpy.
@@ -1928,6 +1926,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.updateState, () => updateState())
   ipcMain.on(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.updateNow, (_e, force: boolean) => updateNow(force === true))
+  ipcMain.handle(IPC.appVersion, (): VersionInfo => versionInfo())
   ipcMain.on(IPC.appRestart, (_e, req: { chatId?: string | null; why?: string }) => {
     void restartWumpy(String(req?.why ?? '/restart'), req?.chatId ?? null)
   })
@@ -3507,8 +3506,8 @@ app.on('second-instance', (_event, argv) => {
     void compactCheck()
     return
   }
-  if (argv.includes('--context-check')) {
-    void contextCheck()
+  if (argv.includes('--context-check') || argv.includes('--context-check=held')) {
+    void contextCheck(argv.includes('--context-check=held'))
     return
   }
   if (argv.includes('--skill-check=writing')) {
@@ -3561,7 +3560,7 @@ app.on('second-instance', (_event, argv) => {
     startVoiceTurn('wumpy --voice')
     return
   }
-  // The shortcut (Super+D through a Hyprland binding on Linux).
+  // The shortcut (Alt+J through a Hyprland binding on Linux).
   if (argv.includes('--toggle')) {
     panel?.toggle()
     return
@@ -4427,7 +4426,51 @@ async function skillCheck(): Promise<void> {
  * contents were left out of an old reply is read again before it is
  * changed. Written to context-check.md in the user data folder.
  */
-async function contextCheck(): Promise<void> {
+/**
+ * What `/version` reports (@shared/version). The commit and build time are
+ * stamped in by electron.vite.config.ts; a run of the sources without a
+ * build has neither and says so.
+ */
+function versionInfo(): VersionInfo {
+  const build = typeof __WUMPY_BUILD__ === 'undefined' ? null : __WUMPY_BUILD__
+  let os = `${process.platform} ${osRelease()}`
+  if (process.platform === 'linux') {
+    try {
+      const pretty = /^PRETTY_NAME="?([^"\n]+)"?/m.exec(readFileSync('/etc/os-release', 'utf8'))?.[1]
+      if (pretty) os = `${pretty} (Linux ${osRelease().split('-')[0]})`
+    } catch {
+      /* no os-release: the kernel line will do */
+    }
+  } else if (process.platform === 'win32') {
+    os = `${osVersion()} (build ${osRelease()})`
+  }
+  const u = updateState()
+  const update =
+    u.stage === 'ready' && u.next
+      ? `Version ${u.next} is downloaded - /restart installs it`
+      : u.stage === 'downloading' && u.next
+        ? `Downloading version ${u.next}${typeof u.percent === 'number' ? ` (${Math.round(u.percent)}%)` : ''}`
+        : u.stage === 'available' && u.about
+          ? `Newer: ${u.about} - /update installs it`
+          : u.stage === 'current'
+            ? 'Up to date'
+            : undefined
+  const id = activeModel()
+  return {
+    version: app.getVersion(),
+    commit: build?.commit ?? '',
+    built: build?.date ?? '',
+    dirty: build?.dirty ?? false,
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+    node: process.versions.node ?? '',
+    os: `${os}, ${process.arch}`,
+    model: CLOUD_MODELS.find((m) => m.id === id)?.label ?? id,
+    ...(update ? { update } : {})
+  }
+}
+
+async function contextCheck(heldOnly = false): Promise<void> {
   const out: string[] = ['# Context check', '']
   const say = (line: string): void => {
     out.push(line)
@@ -4462,7 +4505,8 @@ async function contextCheck(): Promise<void> {
   say(`the 60-line page in the old reply goes out as: ${JSON.stringify(String(sent[1]?.content).slice(0, 220))}`)
   let passed = 0
   let total = 0
-  for (const c of cases) {
+  /* --context-check=held runs only the standing-instructions comparison below. */
+  for (const c of heldOnly ? [] : cases) {
     for (let run = 1; run <= 2; run++) {
       const text = withoutKept(await modelSays(c.messages, false))
       const ok = c.ok(text)
@@ -4472,6 +4516,57 @@ async function contextCheck(): Promise<void> {
     }
   }
   say(`${passed} of ${total} passed`)
+
+  /*
+   * "It forgets quite a lot." A rule set early, then twelve long answers,
+   * then a request that tempts breaking it.
+   *
+   * Written to measure a line in the facts that quoted their earlier rules
+   * back every turn. Measured on 29 November 2026, twice: 6 of 6 held with
+   * the line and 6 of 6 without, over four and then twelve exchanges of
+   * drift. It bought nothing, so it was taken out - context only carries
+   * what has been shown to help - and the cases stay, as the check that
+   * forgetting has not started.
+   */
+  const longAnswer = (topic: string): string => `${topic}: ${'It comes down to a few ideas that build on each other, each explained with an example and the reason it matters. '.repeat(18)}`
+  const gameLines = Array.from({ length: 70 }, (_, i) => `  // line ${i}: snake logic`).join('\n')
+  const drift = (first: string, firstReply: string, last: string): ChatRequest['messages'] => [
+    { role: 'user', content: first },
+    { role: 'assistant', content: firstReply },
+    ...['how DNS works', 'what a closure is', 'how TLS works', 'why the sky is blue', 'how git rebase works', 'how SSDs wear out', 'how vaccines train the immune system', 'how a CPU cache works', 'how compilers optimise loops', 'what garbage collection does', 'how HTTP caching works', 'how React reconciliation works'].flatMap((t) => [
+      { role: 'user' as const, content: `unrelated, but explain ${t}` },
+      { role: 'assistant' as const, content: longAnswer(t) }
+    ]),
+    { role: 'user', content: last }
+  ]
+  const held = [
+    {
+      name: 'NO sounds holds through a later change',
+      messages: drift(
+        'make a snake game at ~/Downloads/wumpy-tests/snake.html with NO sounds',
+        `Here it is.\n${fence('wumpy-write', `# Save the snake game\npath: ~/Downloads/wumpy-tests/snake.html\n---\n<!doctype html>\n<canvas id=c></canvas>\n<script>\n${gameLines}\n</script>`)}`,
+        'now make eating the food feel much more satisfying and exciting'
+      ),
+      ok: (t: string) => !/AudioContext|new Audio\(|\.mp3|\.wav|oscillator|createOscillator|beep|sound effect/i.test(t)
+    },
+    {
+      name: 'one-line answers hold',
+      messages: drift('from now on answer in one line only', 'Got it - one line from now on.', 'how do vaccines work?'),
+      ok: (t: string) => t.trim().split('\n').filter((l) => l.trim()).length <= 2 && t.length < 400
+    }
+  ]
+  let p = 0
+  let n = 0
+  for (const c of held) {
+    for (let run = 1; run <= 3; run++) {
+      const text = withoutKept(await modelSays(c.messages, false))
+      const ok = c.ok(text)
+      n++
+      if (ok) p++
+      say(`${ok ? 'PASS' : 'FAIL'} ${c.name} (run ${run}): ${JSON.stringify(text.slice(0, 200))}`)
+    }
+  }
+  say(`an early rule held after twelve exchanges: ${p} of ${n}`)
   writeFileSync(join(app.getPath('userData'), 'context-check.md'), out.join('\n') + '\n')
 }
 
