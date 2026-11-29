@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeAtomic } from './atomic'
-import { BUILTIN_SKILLS } from '@shared/builtinskills'
+import { BUILTIN_SKILLS, RETIRED_SKILLS } from '@shared/builtinskills'
 import {
   MAX_SKILL_CHARS,
   parseSkill,
@@ -81,6 +81,22 @@ export class SkillStore {
           record[name] = now
           changed = true
         }
+      }
+      /*
+       * No longer shipped: "make them VERY specific and useful otherwise
+       * they have no purpose". A copy still exactly as it was shipped goes,
+       * folder and all; one they changed is theirs and stays. Either way it
+       * leaves the record, so it is never put back. Sync sees the removal
+       * and passes it on, like any skill deleted by hand.
+       */
+      for (const name of RETIRED_SKILLS) {
+        if (!(name in record)) continue
+        const file = this.fileOf(name)
+        if (file && record[name] !== 'theirs' && hash(readFileSync(file, 'utf8')) === record[name]) {
+          rmSync(file.endsWith(join(name, 'SKILL.md')) ? join(this.dir, name) : file, { recursive: true, force: true })
+        }
+        delete record[name]
+        changed = true
       }
       if (changed) writeAtomic(join(this.dir, SHIPPED), JSON.stringify(record, null, 2))
     } catch {

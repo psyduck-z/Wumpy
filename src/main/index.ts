@@ -837,7 +837,13 @@ function factsFor(
     const reply = [...list].reverse().find((m) => m.role === 'assistant')
     return typeof reply?.content === 'string' ? reply.content : ''
   }
-  const said = messages.filter((m) => m.role === 'user').map((m) => (typeof m.content === 'string' ? m.content : ''))
+  /* What THEY typed - stamped with sentAt by the panel - and not the app's
+     own reports, which only bring a skill in by accident (@shared/skills
+     activeSkills). A caller that stamps nothing is taken at its word. */
+  const stamped = messages.some((m) => m.role === 'user' && typeof m.sentAt === 'number')
+  const said = messages
+    .filter((m) => m.role === 'user' && (!stamped || typeof m.sentAt === 'number'))
+    .map((m) => (typeof m.content === 'string' ? m.content : ''))
   const now = new Date()
   return [
     'Facts about right now. If the user asks about any of these, just state the answer.',

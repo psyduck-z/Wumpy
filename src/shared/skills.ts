@@ -186,19 +186,59 @@ function says(text: string, phrase: string): boolean {
 }
 
 /**
- * The skills that came up in what they have said in this chat, the most
- * recently mentioned first - so a skill stays in use for the whole of a
- * game, and a new one takes the place of the oldest.
+ * How long a skill stays after its trigger was last said: this many of
+ * their messages, whatever they say in them.
+ *
+ * It used to stay for the rest of the chat. "ONLY load them when needed to
+ * save context": a skill is up to a thousand tokens, three can be in use at
+ * once, and every one of them was re-sent on every turn of a chat that had
+ * mentioned it once, forty turns and three subjects ago. Six covers a task -
+ * "make crossy road", "I can't move", "make the cars slower", "no sounds" -
+ * and then it goes.
+ */
+export const SKILL_STAYS = 6
+
+/**
+ * And past that, for as long as every message is a short follow-up.
+ *
+ * Hangman is "hangman" once and "is there an E?" for twenty turns after;
+ * a quiz is "B" and "next". Short replies are the shape of a game or a
+ * drill still going on. The first message longer than this is something
+ * new, and the skill is let go.
+ */
+export const FOLLOW_UP_WORDS = 8
+
+const wordCount = (t: string): number => t.trim().split(/\s+/).filter(Boolean).length
+
+/** Whether a skill last brought up at `at` is still the thing being done. */
+export function stillInUse(said: readonly string[], at: number): boolean {
+  const after = said.slice(at + 1)
+  return after.length <= SKILL_STAYS || after.slice(SKILL_STAYS).every((t) => wordCount(t) <= FOLLOW_UP_WORDS)
+}
+
+/**
+ * The skills in use: brought up in what they have said, recently enough
+ * (see SKILL_STAYS), the most recently mentioned first - a new one takes the
+ * place of the oldest.
+ *
+ * `said` is what THEY typed. Wumpy's own reports, a command's output and a
+ * page of search results are not them asking for anything, and "debug" in a
+ * log line once loaded the debugging skill into a chat about the weather. A
+ * skill command's own message is skipped too: it carries the whole skill
+ * already, and loading it again from the facts sent it twice.
  */
 export function activeSkills(skills: readonly Skill[], said: readonly string[]): Skill[] {
   const last = (s: Skill): number => {
-    for (let i = said.length - 1; i >= 0; i--) if (s.triggers.some((t) => says(said[i], t))) return i
+    for (let i = said.length - 1; i >= 0; i--) {
+      if (said[i].startsWith(SKILL_RUN)) continue
+      if (s.triggers.some((t) => says(said[i], t))) return i
+    }
     return -1
   }
   return skills
     .filter((s) => s.auto !== false)
     .map((s) => ({ s, at: last(s) }))
-    .filter((x) => x.at >= 0)
+    .filter((x) => x.at >= 0 && stillInUse(said, x.at))
     .sort((a, b) => b.at - a.at)
     .slice(0, MAX_ACTIVE)
     .map((x) => x.s)

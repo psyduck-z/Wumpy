@@ -13,7 +13,7 @@
  * Run with: node scripts/check-skills.mjs
  */
 import { build } from 'esbuild'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -84,6 +84,13 @@ check('it comes into use when it is mentioned', S.activeSkills(skills, ['lets pl
 check('and stays for the rest of the game', S.activeSkills(skills, ['lets play hangman', 'is there an E?', 'O']).map((s) => s.name), ['hangman'])
 check('a phrase trigger, as words', S.activeSkills(skills, ['can we play guess the word']).map((s) => s.name), ['hangman'])
 check('not inside another word', S.activeSkills(skills, ['the hangmanship']).map((s) => s.name), [])
+/* "ONLY load them when needed": a skill goes once the chat has moved on. */
+const longer = (n) => Array.from({ length: n }, (_, i) => `now something completely different, question number ${i} about the weather`)
+check('it stays for a task', S.activeSkills(skills, ['lets play hangman', ...longer(S.SKILL_STAYS)]).map((s) => s.name), ['hangman'])
+check('and goes when the chat has moved on', S.activeSkills(skills, ['lets play hangman', ...longer(S.SKILL_STAYS + 1)]).map((s) => s.name), [])
+check('but not while every reply is a short follow-up', S.activeSkills(skills, ['lets play hangman', ...Array.from({ length: 25 }, () => 'is there an E?')]).map((s) => s.name), ['hangman'])
+check('saying it again brings it back', S.activeSkills(skills, ['lets play hangman', ...longer(10), 'hangman again please']).map((s) => s.name), ['hangman'])
+check('a skill command is not a trigger for itself', S.activeSkills(skills, [`${S.SKILL_RUN}hangman — play. <instructions>hangman</instructions>`]).map((s) => s.name), [])
 check('nothing is in use until it comes up', S.activeSkills(skills, ['what is the weather']).map((s) => s.name), [])
 check('the newest mentioned first', S.activeSkills(skills, ['hangman', 'give me summaries']).map((s) => s.name), ['summaries', 'hangman'])
 {
@@ -177,6 +184,25 @@ check('a skill can carry its argument hint', store.save({ name: 'standup', body:
   check('an untouched shipped skill is brought up to date', readFileSync(join(dir, 'skills', 'eli5', 'SKILL.md'), 'utf8'), B.BUILTIN_SKILLS.eli5)
   check('a changed one is left exactly as they made it', /Always ask about money first/.test(readFileSync(grillFile, 'utf8')), true)
   check('and a deleted one stays deleted', existsSync(join(dir, 'skills', 'humanize')), false)
+
+  /* One Wumpy stopped shipping: gone if untouched, kept if theirs. */
+  const sha = async (t) => (await import('node:crypto')).createHash('sha256').update(t).digest('hex').slice(0, 16)
+  const [gone, kept] = B.RETIRED_SKILLS
+  const old = (n) => `---\nname: ${n}\ndescription: Old. Use when old.\n---\nOld instructions.\n`
+  for (const n of [gone, kept]) {
+    mkdirSync(join(dir, 'skills', n), { recursive: true })
+    writeFileSync(join(dir, 'skills', n, 'SKILL.md'), old(n))
+  }
+  writeFileSync(join(dir, 'skills', kept, 'SKILL.md'), old(kept) + 'My own addition.\n')
+  const rec2 = record()
+  rec2[gone] = await sha(old(gone))
+  rec2[kept] = await sha(old(kept))
+  writeFileSync(join(dir, 'skills', '.builtin.json'), JSON.stringify(rec2))
+  new SkillStore().list()
+  check('a retired skill still as shipped is removed', existsSync(join(dir, 'skills', gone)), false)
+  check('one they changed is kept', existsSync(join(dir, 'skills', kept, 'SKILL.md')), true)
+  check('and neither is in the record any more', [gone, kept].some((n) => n in record()), false)
+  rmSync(join(dir, 'skills', kept), { recursive: true, force: true })
 }
 
 /* As commands. */
@@ -202,9 +228,9 @@ check('a skill can carry its argument hint', store.save({ name: 'standup', body:
   {
     const shipped = Object.values(B.BUILTIN_SKILLS).map((t) => S.parseSkill('x', t))
     /* Ordinary chat must not pull a skill in for the rest of the conversation. */
-    for (const said of ['should I use postgres or sqlite', 'it doesn\'t work when I click it', 'teach me about black holes', 'help me understand this error', 'write an announcement for the team', 'this needs to sound natural', 'what is the weather', 'AI is changing how we work', 'I wrote this essay yesterday', 'that is a fact', 'what grade did you get'])
+    for (const said of ['should I use postgres or sqlite', 'it doesn\'t work when I click it', 'teach me about black holes', 'help me understand this error', 'write an announcement for the team', 'this needs to sound natural', 'what is the weather', 'AI is changing how we work', 'what games do you like', 'my email address is on the form', 'delete the third line', 'open my downloads folder', 'I wrote this essay yesterday', 'that is a fact', 'what grade did you get'])
       check(`"${said}" brings in no skill`, S.activeSkills(shipped, [said]).map((k) => k.name), [])
-    for (const [said, want] of [['grill me on this plan', 'grill'], ["explain like i'm five", 'eli5'], ['can you humanize this', 'humanize'], ['help me decide between these', 'decide'], ['make a skill for my standups', 'skill-creator'], ['tldr please', 'tldr'], ['proofread this', 'proofread'], ['quiz me on French verbs', 'tutor'], ['how much of this was written by AI?', 'detect-ai'], ['what ai percentage is this essay', 'detect-ai'], ['can you fact check this article', 'fact-check'], ['does this sound rude to you', 'tone-check'], ['grade my essay out of 20', 'grade'], ['can you make it sound less like AI', 'humanize']])
+    for (const [said, want] of [['grill me on this plan', 'grill'], ["explain like i'm five", 'eli5'], ['can you humanize this', 'humanize'], ['am i charging right now', 'device-status'], ['is bluetooth on', 'device-status'], ['make a skill for my standups', 'skill-creator'], ['delete that file', 'delete-file'], ['make a crossy road game in my downloads folder', 'html-game'], ['close that chromium window you just opened and only that one', 'own-windows'], ['send an email to Stanley about Friday', 'email'], ['proofread this', 'proofread'], ['tell me a riddle', 'riddles'], ['how much of this was written by AI?', 'detect-ai'], ['what ai percentage is this essay', 'detect-ai'], ['can you fact check this article', 'fact-check'], ['does this sound rude to you', 'tone-check'], ['grade my essay out of 20', 'grade'], ['can you make it sound less like AI', 'humanize']])
       check(`"${said}" brings in ${want}`, S.activeSkills(shipped, [said]).map((k) => k.name), [want])
   }
   check('a skill tag can carry an argument hint', K.savesIn('<skill name="a" argument-hint="<topic>">Do it.</skill>').skills[0].argumentHint, '<topic>')
@@ -272,7 +298,7 @@ check('a skill can carry its argument hint', store.save({ name: 'standup', body:
     ['use the AI check skill on this', '/detect-ai this'],
     ['tone check skill on this message', '/tone-check this message'],
     ['use grill: my plan', '/grill my plan'],
-    ['Do my sum up of the meeting', '/tldr the meeting'],
+    ['run battery check', '/device-status'],
     ['run grill', '/grill'],
     ['use proofread', '/proofread']
   ]) check(`"${said}" runs a skill`, V.spokenSkill(said, voices)?.command ?? null, want)
@@ -288,7 +314,7 @@ check('a skill can carry its argument hint', store.save({ name: 'standup', body:
   ]) check(`"${said}" stays a sentence`, V.spokenSkill(said, voices), null)
   check('a hard name is said by its other name', [V.skillSaidAs({ name: 'eli5', aliases: ["explain like I'm five"] }), V.skillSaidAs({ name: 'tldr', aliases: ['sum up'] }), V.skillSaidAs({ name: 'fact-check' })], ["explain like I'm five", 'sum up', 'fact check'])
   const aloud = V.skillsAloud(voices.slice(0, 3))
-  check('the list read aloud is names and how to run one', /^You have 3 skills: grill, explain like I'm five, and humanize\. To run one, say "use"/.test(aloud), true)
+  check('the list read aloud is names and how to run one', /^You have 3 skills: [^,]+, [^,]+, and [^.]+\. To run one, say "use"/.test(aloud), true)
   check('a skill made in chat can carry its spoken names', K.savesIn('<skill name="wx" aliases="weather, forecast">Check it.</skill>').skills[0].aliases, ['weather', 'forecast'])
   check('and they are kept in its file', S.parseSkill('x', S.skillFile({ name: 'wx', description: 'd', triggers: ['wx'], body: 'b', aliases: ['weather'] })).aliases, ['weather'])
   const out = join(process.cwd(), '.skills-intents2.mjs')
@@ -314,7 +340,7 @@ check('a fact said twice is kept once', notes.read(), '- They prefer celsius.')
 const main = read('src/main/index.ts')
 const chat = read('src/renderer/src/hooks/useChat.ts')
 const assistant = read('src/shared/assistant.ts')
-check('skills reach the facts, from what they said in the chat', /\.\.\.\(skills\?\.forPrompt\(said, lastReplyOf\(messages\)\) \?\? \[\]\)/.test(main) && /const said = messages\.filter\(\(m\) => m\.role === 'user'\)/.test(main), true)
+check('skills reach the facts, from what they said in the chat', /\.\.\.\(skills\?\.forPrompt\(said, lastReplyOf\(messages\)\) \?\? \[\]\)/.test(main) && /m\.role === 'user' && \(!stamped \|\| typeof m\.sentAt === 'number'\)/.test(main), true)
 check('saved when the answer is finished, not before', /if \(written\.current\.id === d\.requestId\) void keepSaves\(written\.current\.text, noteRef\.current\)/.test(chat), true)
 check('and every save is said', /Saved to your notes: /.test(read('src/renderer/src/saves.ts')) && /the skill /.test(read('src/renderer/src/saves.ts')), true)
 check('the model is told how, when it is about remembering', /put <remember>one short fact<\/remember> anywhere in your reply/.test(assistant), true)

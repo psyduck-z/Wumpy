@@ -781,29 +781,32 @@ A skill is a folder in the `skills` folder (next to the notes) with a
 `SKILL.md` in it, laid out the way Claude's are: how you like summaries, the
 rules of a game, a way of working. Every skill is a command: `/grill my plan
 to move to Berlin`, `/eli5 how vaccines work`, `/humanize <text>`. They also
-come in by themselves: every turn carries one line per skill, and the whole
-of one is sent once a word that brings it up is said in the chat ("grill me
-on this", "explain like I'm five"), and stays for the rest of it.
+come in by themselves, and only when needed: every turn carries one line
+per skill, and the whole of one is sent once a phrase that brings it up is
+typed ("am I charging", "grill me on this"). It stays for the next six of
+your messages, and after that only while you keep replying in a few words
+(a game of riddles, a quiz). Then it goes. Wumpy's own reports never bring
+one in.
 
 Wumpy ships with some, copied into the folder the first time it runs so you
-can read and change them. The second half are modelled on Claude's own
-skills (skill-creator, brainstorming, systematic debugging, doc co-authoring,
-internal comms):
+can read and change them. Each is specific: tested commands for this kind of
+machine, the exact names of the buttons, and the mistakes made before and
+the rule that stops each one. The sources are the `SKILL.md` files in
+`skills/` in this repository (`scripts/gen-skills.mjs` builds them in):
 
 | Command | What it does |
 | --- | --- |
 | `/grill <plan>` | Relentless questions, one at a time, each with a recommended answer, until every branch of the plan is settled |
 | `/eli5 <topic>` | Explained as if to a five-year-old: one idea, one everyday comparison, no jargon |
 | `/humanize <text>` | Rewritten so it reads like a person wrote it, without the tells of AI writing |
-| `/skill-creator <what>` | Makes a new skill with you: a few questions, then the SKILL.md, saved as a command (`/skills new` uses it) |
-| `/brainstorm <idea>` | Shapes a rough idea into a design: questions one at a time, two or three approaches, then the design in sections |
-| `/debug <error>` | Finds the cause before fixing anything: reproduce, read the evidence, one hypothesis at a time |
-| `/coauthor <document>` | Writes a document with you section by section, then reads it the way its reader would |
-| `/comms <what happened>` | A status update, announcement or incident note for a team, the news first |
-| `/tldr <text>` | The point in one line, then the few details worth keeping |
-| `/proofread <text>` | Spelling, grammar and punctuation fixed with the smallest changes, then a list of them |
-| `/decide <choice>` | The options weighed in a small table, and a recommendation with what would change it |
-| `/tutor <topic>` | Teaches by asking: hints and one question at a time, not the answer |
+| `/skill-creator <what>` | Makes a new skill with you: a few questions, then the SKILL.md, saved as a command (`/skills new` uses it). It refuses to save one with nothing specific in it |
+| `/device-status <what>` | Charging (not just plugged in), Bluetooth, Wi-Fi, uptime, disk and memory, each from one exact command for Linux or Windows, read correctly |
+| `/html-game <game>` | A one-file game in Downloads that moves on the keys, runs at the same speed on a 120 Hz screen, never runs out of level, and restarts on R. Every speed is in one CONFIG block |
+| `/own-windows <what>` | Opens a window and remembers its address, so "close that one" closes that one and not every window of the app; tabs by name |
+| `/delete-file <which>` | The file you mean, usually the one just made, sent to the bin and checked gone |
+| `/email <who, what>` | One compose window in Gmail, the recipient picked from the suggestions, read back, and sent only when you say send |
+| `/riddles` | One at a time, the answer held back, hints on request, never the same riddle twice in a chat |
+| `/proofread <text>` | Fixed with the smallest changes, in the document on your screen word by word when that is where the text is, never by retyping it |
 | `/detect-ai <text>` | Roughly what share reads as AI-written, the most suspicious passages quoted with their scores and the giveaways, and what reads as human. An estimate, never proof |
 | `/fact-check <text>` | Every checkable claim rated true, doubtful, false or can't tell, with the correction or what to look up |
 | `/tone-check <message>` | How it will come across, the lines that could land badly, and a better version to send |
@@ -816,7 +819,7 @@ delete stays deleted; one you never touched is updated with Wumpy.
 and what it is for: "use grill on my plan", "do a fact check on this",
 "run detect AI on my essay". Every skill also answers to easier names,
 listed as `aliases:` in its `SKILL.md`: eli5 is "explain like I'm five",
-tldr is "sum up", detect-ai is "AI check". Saying "slash" and the name
+device-status is "battery check", detect-ai is "AI check". Saying "slash" and the name
 still works. "What skills do I have?" reads the names out, and the `/skills`
 table shows what to say for each one. The result of a skill is spoken as a
 summary, such as the grade and the one change that matters, not as its
