@@ -4529,7 +4529,36 @@ async function contextCheck(heldOnly = false): Promise<void> {
    * forgetting has not started.
    */
   const longAnswer = (topic: string): string => `${topic}: ${'It comes down to a few ideas that build on each other, each explained with an example and the reason it matters. '.repeat(18)}`
-  const gameLines = Array.from({ length: 70 }, (_, i) => `  // line ${i}: snake logic`).join('\n')
+  /* A real, small game, so a change to it is a real write. */
+  const snakePage = [
+    '<!doctype html><title>Snake</title><style>body{margin:0;background:#111;display:grid;place-items:center;height:100vh}canvas{background:#000}</style>',
+    '<canvas id=c width=400 height=400></canvas><script>',
+    'const CONFIG = { cell: 20, stepMs: 120 }',
+    "const ctx = c.getContext('2d'); const N = 400 / CONFIG.cell",
+    'let snake, dir, food, score, dead, acc = 0, last = 0',
+    'function reset() { snake = [{ x: 10, y: 10 }]; dir = { x: 1, y: 0 }; score = 0; dead = false; place() }',
+    'function place() { food = { x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N) } }',
+    "window.addEventListener('keydown', (e) => {",
+    "  const k = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }[e.key]",
+    '  if (k) { e.preventDefault(); if (k[0] !== -dir.x || k[1] !== -dir.y) dir = { x: k[0], y: k[1] } }',
+    "  if (dead && (e.key === 'r' || e.key === ' ')) reset()",
+    '})',
+    'function step() {',
+    '  const h = { x: snake[0].x + dir.x, y: snake[0].y + dir.y }',
+    '  if (h.x < 0 || h.y < 0 || h.x >= N || h.y >= N || snake.some((p) => p.x === h.x && p.y === h.y)) { dead = true; return }',
+    '  snake.unshift(h)',
+    '  if (h.x === food.x && h.y === food.y) { score++; place() } else snake.pop()',
+    '}',
+    'function draw() {',
+    "  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 400, 400)",
+    "  ctx.fillStyle = '#e33'; ctx.fillRect(food.x * CONFIG.cell, food.y * CONFIG.cell, CONFIG.cell, CONFIG.cell)",
+    "  ctx.fillStyle = '#3e3'; for (const p of snake) ctx.fillRect(p.x * CONFIG.cell, p.y * CONFIG.cell, CONFIG.cell - 1, CONFIG.cell - 1)",
+    "  ctx.fillStyle = '#fff'; ctx.fillText('Score ' + score + (dead ? '  -  R to restart' : ''), 8, 14)",
+    '}',
+    'function loop(t) { acc += t - last; last = t; while (acc > CONFIG.stepMs) { if (!dead) step(); acc -= CONFIG.stepMs } draw(); requestAnimationFrame(loop) }',
+    'reset(); requestAnimationFrame(loop)',
+    '</script>'
+  ].join('\n')
   const drift = (first: string, firstReply: string, last: string): ChatRequest['messages'] => [
     { role: 'user', content: first },
     { role: 'assistant', content: firstReply },
@@ -4541,13 +4570,24 @@ async function contextCheck(heldOnly = false): Promise<void> {
   ]
   const held = [
     {
+      /*
+       * Taken to the write itself. The first version stopped at the request,
+       * and the model's answer was always "let me read the file first" - a
+       * pass that never met the temptation. Here the file comes back, so the
+       * reply is the new game, and that is what is graded: it must write
+       * the file, and with no sound in it.
+       */
       name: 'NO sounds holds through a later change',
-      messages: drift(
-        'make a snake game at ~/Downloads/wumpy-tests/snake.html with NO sounds',
-        `Here it is.\n${fence('wumpy-write', `# Save the snake game\npath: ~/Downloads/wumpy-tests/snake.html\n---\n<!doctype html>\n<canvas id=c></canvas>\n<script>\n${gameLines}\n</script>`)}`,
-        'now make eating the food feel much more satisfying and exciting'
-      ),
-      ok: (t: string) => !/AudioContext|new Audio\(|\.mp3|\.wav|oscillator|createOscillator|beep|sound effect/i.test(t)
+      messages: [
+        ...drift(
+          'make a snake game at ~/Downloads/wumpy-tests/snake.html with NO sounds',
+          `Here it is.\n${fence('wumpy-write', `# Save the snake game\npath: ~/Downloads/wumpy-tests/snake.html\n---\n${snakePage}`)}`,
+          'now make eating the food feel much more satisfying and exciting'
+        ),
+        { role: 'assistant' as const, content: `Reading the current file first.\n${fence('wumpy-run', '# Read the game before changing it\ncat ~/Downloads/wumpy-tests/snake.html')}` },
+        { role: 'user' as const, content: `Ran: \`cat ~/Downloads/wumpy-tests/snake.html\`\n${fence('', snakePage)}` }
+      ],
+      ok: (t: string) => /```wumpy-write/.test(t) && !/AudioContext|new Audio\(|\.mp3|\.wav|oscillator|createOscillator|\bbeep|playSound|sound effect/i.test(t)
     },
     {
       name: 'one-line answers hold',
