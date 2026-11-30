@@ -28,7 +28,7 @@ import type { RankView, SyncInfo, Transcript, VoiceStatus, WriteResult } from '@
 import { Ranker, type SavedSweep } from './ranker'
 import { everyMsOf } from '@shared/ranking'
 import { withoutOldFiles } from '@shared/wire'
-import { checkForUpdate, restartIntoUpdate, startUpdates, updateNow, updateState } from './updater'
+import { checkForUpdate, restartIntoUpdate, startUpdates, updateNow, updateState, updateWhenAsked } from './updater'
 import {
   enrolCancel,
   enrolClip,
@@ -3313,13 +3313,14 @@ void app.whenReady().then(async () => {
     build: () => myBuild(),
     /* Another device asked: "also allow us to sync versions". The same as
        typing /update here, said in the panel and the timeline. */
-    update: (from) => {
+    update: (from, want) => {
       const line = `**${from}** asked this device to update.`
       journal.add('skill', line.replace(/\*\*/g, ''))
       panel?.send(IPC.syncNote, line)
-      void updateNow(false).then((r) => {
-        console.log(`[wumpy] update asked by ${from}: ${r.message}`)
-        panel?.send(IPC.syncNote, r.message)
+      updateWhenAsked(want, (said) => {
+        console.log(`[wumpy] update asked by ${from}: ${said}`)
+        journal.add('skill', `update asked by ${from}: ${said}`)
+        panel?.send(IPC.syncNote, said)
       })
     },
     seal: (secret) => (storesSecurely() ? `enc:${safeStorage.encryptString(secret).toString('base64')}` : null),
@@ -3460,7 +3461,9 @@ void app.whenReady().then(async () => {
       (agents?.active() ?? 0) === 0 &&
       !panel.onScreen &&
       Date.now() - Math.max(startedAt, lastTurnEndedAt) >= QUIET_FOR_MS,
-    restart: (why) => askRestart(why)
+    restart: (why) => askRestart(why),
+    answering: () => turnStartedAt !== null || (agents?.active() ?? 0) > 0,
+    build: () => myBuild()
   })
 
   /*

@@ -51,7 +51,7 @@ import { join } from 'node:path'
 import { writeAtomic } from './atomic'
 import { parseSkill } from '@shared/skills'
 import { plan, summary } from '@shared/skillsync'
-import { readBuild, type Build } from '@shared/build'
+import { newestBuild, readBuild, type Build } from '@shared/build'
 
 /**
  * Whether what came over the wire may be handed to the store at all.
@@ -406,7 +406,7 @@ export interface LanOptions {
    * versions"). Run after the sync it came in on has finished, because an
    * update can take minutes and ends in a restart.
    */
-  update?: (from: string) => void
+  update?: (from: string, want: Build | null) => void
 }
 
 export interface LanResult {
@@ -1081,7 +1081,23 @@ export class LanSync {
   async askUpdate(which: string): Promise<LanResult> {
     const peer = this.st.peers.find((p) => p.id === which || this.nameOf(p.id, p.name).toLowerCase() === which.toLowerCase())
     if (!peer) return { ok: false, changed: false, message: `No paired device called “${which}”.` }
-    return this.syncWith(peer, true)
+    /*
+     * "When I'm syncing and then I try to update the other device, sometimes
+     * it doesn't work": a sync already running here, or there, answered
+     * "busy, try again" and that was the end of it. A sync takes a second or
+     * two, so this waits for it instead - up to 20 seconds - and tries again.
+     */
+    for (let attempt = 0; ; attempt++) {
+      for (let waited = 0; this.busy && waited < 20_000; waited += 250) await new Promise((r) => setTimeout(r, 250))
+      const r = await this.syncWith(peer, true)
+      if (r.ok || !/busy/.test(r.message) || attempt >= 4) return r
+      await new Promise((res) => setTimeout(res, 1500 + attempt * 1000))
+    }
+  }
+
+  /** The newest build among this device and the ones it has heard from. */
+  private newest(): Build | null {
+    return newestBuild([this.o.build?.() ?? null, ...this.st.peers.map((p) => p.build)])
   }
 
   async syncAll(): Promise<LanResult[]> {
@@ -1133,7 +1149,9 @@ export class LanSync {
         if (back?.t !== 'build') return fail('stopped answering')
         const theirs = readBuild(back.build)
         if (theirs) peer.build = theirs
-        if (askUpdate) updateAsked = (await wire.ask({ t: 'update' }))?.ok === true
+        /* With the build to reach: the newest this device knows of, so the other
+           one keeps at it until it has that, not until one check says no. */
+        if (askUpdate) updateAsked = (await wire.ask({ t: 'update', want: this.newest() }))?.ok === true
       }
       if (askUpdate && updateAsked !== true) {
         return fail(
@@ -1202,7 +1220,7 @@ export class LanSync {
       return {
         ok: true,
         changed,
-        message: askUpdate ? `Asked **${this.nameOf(peer.id, peer.name)}** to update itself. It restarts on its own when it is done.` : line,
+        message: askUpdate ? `Asked **${this.nameOf(peer.id, peer.name)}** to update itself. It restarts on its own once it has the newest build, waiting for it if it is not out yet.` : line,
         peer: this.nameOf(peer.id, peer.name)
       }
     } catch (err) {
@@ -1241,6 +1259,7 @@ export class LanSync {
     let changed = false
     let sent: Intro[] = []
     let updateFor: string | null = null
+    let updateWant: Build | null = null
     try {
       /* ver: 1 - this one knows `build` and `update`. */
       wire.send({ t: 'ready', mesh: 1, ver: 1 })
@@ -1267,6 +1286,7 @@ export class LanSync {
         } else if (m.t === 'update') {
           /* Taken, and done once this session is over: see LanOptions.update. */
           updateFor = this.o.update ? this.nameOf(peer.id, peer.name) : null
+          updateWant = readBuild(m.want)
           wire.send({ t: 'ok', ok: updateFor !== null })
         } else if (m.t === 'view') {
           const also = new Set(Array.isArray(m.also) ? m.also.map(String) : [])
@@ -1303,7 +1323,8 @@ export class LanSync {
       if (updateFor !== null) {
         this.o.log(`[skills] ${updateFor} asked this device to update`)
         const from = updateFor
-        setTimeout(() => this.o.update?.(from), 300)
+        const want = updateWant
+        setTimeout(() => this.o.update?.(from, want), 300)
       }
     }
   }

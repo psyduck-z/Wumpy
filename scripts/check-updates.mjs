@@ -98,5 +98,15 @@ check('a failed step is a failure, with its output', ran.ok === false && /hi/.te
 check('the tail of a build is its last lines', S.tail('a\nb\nc\nd', 2) === 'c\nd')
 rmSync(dir, { recursive: true, force: true })
 
+/* Asked by another device: it keeps at it until it has the build, then restarts. */
+{
+  const up = read('src/main/updater.ts')
+  check('a release not out yet is waited for, not given up on', /update-not-available'[\s\S]{0,200}if \(asked\) notOutYet\(\)/.test(up))
+  check('a download asked for restarts now, not after ten quiet minutes', /update-downloaded'[\s\S]{0,300}if \(asked\) void tryAsked\(\)/.test(up))
+  check('never in the middle of an answer', /if \(deps\.answering\?\.\(\)\) return again\(30_000\)/.test(up))
+  check('for up to 45 minutes, every 2', /const ASKED_FOR_MS = 45 \* 60_000/.test(up) && /const ASKED_AGAIN_MS = 2 \* 60_000/.test(up))
+  check('the asked device is told which build', /updateWhenAsked\(want, /.test(read('src/main/index.ts')))
+}
+
 console.log(failed ? `\n${failed} FAILED of the update checks` : '\nall update checks correct')
 process.exit(failed ? 1 : 0)

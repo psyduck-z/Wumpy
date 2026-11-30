@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'
 import type { UpdateState } from '@shared/types'
+import { compareBuilds, type Build } from '@shared/build'
 import { checkSource, installFromSource, whatsNew, type SourceCheck } from './sourceupdate'
 
 /**
@@ -40,6 +41,10 @@ export interface UpdateDeps {
   idle(): boolean
   /** A restart that saves the chat first, and then lands in restartIntoUpdate. */
   restart(why: string): void
+  /** An answer or an agent is running right now: not the moment to restart. */
+  answering?(): boolean
+  /** The build this is, to tell whether an asked-for one is newer. */
+  build?(): Build
 }
 
 let deps: UpdateDeps | null = null
@@ -235,10 +240,13 @@ export function startUpdates(d: UpdateDeps): void {
   updater().on('update-downloaded', (info) => {
     d.log(`[update] ${info.version} downloaded; it installs at the next restart, or once Wumpy is idle`)
     set({ stage: 'ready', next: info.version, percent: 100 })
+    /* Asked for from another device: restarted into now, not after ten quiet minutes. */
+    if (asked) void tryAsked()
   })
   updater().on('update-not-available', (info) => {
     d.log(`[update] up to date (${info.version})`)
     set({ stage: 'current', next: undefined, checkedAt: Date.now() })
+    if (asked) notOutYet()
   })
   updater().on('error', (err) => {
     d.log(`[update] could not check: ${failed(err)}`)
@@ -266,4 +274,103 @@ export function restartIntoUpdate(log: (line: string) => void): boolean {
   log(`[update] restarting into ${state.next}`)
   updater().quitAndInstall(true, true)
   return true
+}
+
+/*
+ * Asked to update by another device: "when I'm syncing and then I try to
+ * update the other device, sometimes it doesn't work".
+ *
+ * It did one check and stopped. Three ways that went wrong:
+ *   - Windows was asked minutes after a push, before GitHub had finished
+ *     making that release (10-15 minutes): "up to date", and nothing more.
+ *   - The release downloaded, then waited for ten quiet minutes and the
+ *     panel to be away before restarting - so it looked as if nothing had
+ *     happened.
+ *   - On Linux, the source had not reached GitHub yet: "Up to date."
+ * So the request now says which build the asking device has, and this
+ * keeps at it - every two minutes for up to 45 - until it runs that build
+ * or newer, and restarts as soon as it has it (after an answer that is
+ * being written, never in the middle of one).
+ */
+const ASKED_FOR_MS = 45 * 60_000
+const ASKED_AGAIN_MS = 2 * 60_000
+let asked: { want: Build | null; until: number; say(line: string): void; waiting: boolean } | null = null
+let askedTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Has this device got `want` (or newer)? Unknown counts as not yet, until one check says up to date. */
+function hasIt(want: Build | null): boolean {
+  const mine = deps?.build?.()
+  return Boolean(want && mine && compareBuilds(want, mine) <= 0)
+}
+
+function again(ms = ASKED_AGAIN_MS): void {
+  if (askedTimer) clearTimeout(askedTimer)
+  askedTimer = setTimeout(() => void tryAsked(), ms)
+  askedTimer.unref?.()
+}
+
+/** Nothing newer to be had yet: say so once, and look again shortly. */
+function notOutYet(): void {
+  if (!asked) return
+  if (!asked.want || hasIt(asked.want)) {
+    asked.say('Already up to date.')
+    asked = null
+    return
+  }
+  if (!asked.waiting) {
+    asked.waiting = true
+    asked.say(
+      linux
+        ? 'The newest code is not on GitHub yet. Checking every 2 minutes; it updates as soon as it is there.'
+        : 'The Windows build of the newest version is not out yet (GitHub makes it after each change, about 15 minutes). Checking every 2 minutes; it updates as soon as it is.'
+    )
+  }
+  again()
+}
+
+async function tryAsked(): Promise<void> {
+  const a = asked
+  if (!a || !deps) return
+  if (Date.now() > a.until) {
+    a.say('Stopped waiting for the update after 45 minutes. Ask again later, or use /update on this device.')
+    asked = null
+    return
+  }
+  if (a.want && hasIt(a.want)) {
+    a.say('Already up to date.')
+    asked = null
+    return
+  }
+  if (state.stage === 'ready') {
+    if (deps.answering?.()) return again(30_000)
+    asked = null
+    deps.restart('to start the update another device asked for')
+    return
+  }
+  if (state.stage === 'downloading' || state.stage === 'installing' || state.stage === 'checking') return again(30_000)
+  if (!linux) {
+    /* The answer arrives as update-downloaded or update-not-available, above. */
+    checkForUpdate()
+    return
+  }
+  if (deps.answering?.()) return again(30_000)
+  const r = await updateNow(false)
+  if (asked !== a) return
+  if (r.message === 'Up to date.') return notOutYet()
+  if (r.ok) {
+    asked = null
+    return
+  }
+  a.say(`The update did not work: ${r.message.slice(0, 200)}`)
+  asked = null
+}
+
+/** Another device asked this one to update itself to `want` (its own build). */
+export function updateWhenAsked(want: Build | null, say: (line: string) => void): void {
+  if (!app.isPackaged || !deps) {
+    say('This copy runs from source and does not update itself.')
+    return
+  }
+  asked = { want, until: Date.now() + ASKED_FOR_MS, say, waiting: false }
+  void tryAsked()
 }

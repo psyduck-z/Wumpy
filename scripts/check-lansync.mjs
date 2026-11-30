@@ -79,6 +79,7 @@ const builds = {
   laptop: { version: '0.1.90', commit: 'bbbbbbb', committed: '2026-11-28T12:00:00Z', platform: 'win32' }
 }
 const updates = []
+const wants = []
 function device(name, port, others, st) {
   const lan = new L.LanSync({
     dir: mkdtempSync(join(root, `${name}-`)),
@@ -92,7 +93,7 @@ function device(name, port, others, st) {
     targets: () => others.map((p) => ({ address: '127.0.0.1', port: p })),
     quick: true,
     build: () => builds[name] ?? null,
-    update: (from) => updates.push(`${name} asked by ${from}`)
+    update: (from, want) => updates.push(`${name} asked by ${from}`) && wants.push(want?.commit ?? null)
   })
   return lan
 }
@@ -144,9 +145,14 @@ check('/sync now: up to date', now.map((r) => r.message), ['up to date'])
 
 /* Versions: each tells the other its build as they sync. */
 check('each knows which build the other runs', [A.peers()[0].build?.commit, B.peers()[0].build?.commit], ['bbbbbbb', 'aaaaaaa'])
+/* "when I'm syncing and then I try to update the other device, sometimes it
+   doesn't work": asked in the middle of a sync, it waits for it to finish. */
+const syncing = A.syncAll()
 const asked = await A.askUpdate('laptop')
-check('a device can be asked to update', [asked.ok, asked.message], [true, 'Asked **laptop** to update itself. It restarts on its own when it is done.'])
+await syncing
+check('a device can be asked to update, even mid-sync', [asked.ok, asked.message], [true, 'Asked **laptop** to update itself. It restarts on its own once it has the newest build, waiting for it if it is not out yet.'])
 check('and it is, once the sync is over', await until(() => updates.includes('laptop asked by desk')), true)
+check('told which build to reach, so it waits for it', wants[0], 'aaaaaaa')
 check('only that one', updates.filter((u) => u.startsWith('desk')).length, 0)
 check('nobody by that name, nothing asked', (await A.askUpdate('nobody')).ok, false)
 {
