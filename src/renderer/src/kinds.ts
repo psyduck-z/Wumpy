@@ -21,8 +21,8 @@
  * does not touch anything, so it has nothing to mark.
  */
 
-/** The eight cards that ask for something. */
-export type CardKind = 'run' | 'write' | 'desktop' | 'screen' | 'look' | 'search' | 'link' | 'app'
+/** The cards that ask for something, or do it. */
+export type CardKind = 'run' | 'write' | 'desktop' | 'screen' | 'look' | 'search' | 'link' | 'app' | 'image'
 
 /** What is at stake, which is what the shape and the colour say. */
 export type Family = 'runs' | 'changes' | 'sees' | 'out'
@@ -51,6 +51,8 @@ export const KIND_FAMILY: Record<CardKind, Family> = {
   look: 'sees',
   search: 'out',
   link: 'out',
+  /* A picture made from words: the words go to NVIDIA. */
+  image: 'out',
   /* One of Wumpy's own commands, proposed by the model: it changes Wumpy -
      a chat deleted, a model switched - which is still a change. */
   app: 'changes'

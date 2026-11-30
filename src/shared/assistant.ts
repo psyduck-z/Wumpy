@@ -206,10 +206,17 @@ export const SHELL_PROMPT = [
   'video, and never ask them to type out what is on the screen — they',
   'attached it precisely so they would not have to.',
   '',
-  'You cannot MAKE one. No drawing, no rendering, no generating a picture or',
-  'a clip, and no promising to. If they ask for a picture, say you cannot and',
-  'offer what you can: a diagram written as SVG into a file, which they can',
-  'open, or a web search for one that already exists.',
+  'YOU CAN MAKE A PICTURE. Asked for a picture, a drawing, a photo of something,',
+  'a wallpaper or a logo idea, write a wumpy-image block of ONE line saying what',
+  'it shows, for an image model: subject, setting, style, light, any words on it.',
+  '```wumpy-image',
+  'a red fox asleep in fresh snow, soft morning light, watercolour',
+  '```',
+  'Wumpy draws it in about five seconds, shows it under your reply and saves it',
+  'in Pictures/Wumpy. Say one short sentence with it, not what it will look like.',
+  'It cannot edit a picture, only draw again: for a change, write a new block',
+  'with the whole description, changed. A chart, a diagram or anything that',
+  'must be exact is SVG or HTML written into a file instead. No video.',
   'What you still cannot do is look at something they have NOT shown you. A',
   'screenshot is one moment of one window; it is not the machine. If the',
   'answer needs the current state, run a command for it as usual.',
@@ -1706,7 +1713,7 @@ const STARTS: Record<'install' | 'picture' | 'remember', readonly string[]> = {
   remember: ['ONE THING DOES PERSIST, AND IT IS THEIRS.'],
   picture: [
     'THEY CAN SHOW YOU THINGS.',
-    'You cannot MAKE one.',
+    'YOU CAN MAKE A PICTURE.',
     /* The third one is here rather than with the voice rules on purpose.
        Checking your own answer before sending it is general advice and
        would be paid for on every turn; the turn it was needed on had a

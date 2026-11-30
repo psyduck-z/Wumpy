@@ -1117,6 +1117,10 @@ export const IPC = {
   updateNow: 'update:now',
   /** `/version`: which build this is (@shared/version). */
   appVersion: 'app:version',
+  /** A picture made from words (main/images.ts), one already made, and what to do with it. */
+  imageMake: 'image:make',
+  imageShown: 'image:shown',
+  imageUse: 'image:use',
   /**
    * A line from a listening session, straight into wumpy.log.
    *

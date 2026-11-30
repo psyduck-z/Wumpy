@@ -29,6 +29,7 @@ import { foldsCode, summarise } from '@shared/bulk'
 import { CommandCard } from './CommandCard'
 import { AskCard } from './AskCard'
 import { SearchCard } from './SearchCard'
+import { ImageCard } from './ImageCard'
 import { AgentCard, MonitorCard } from './AgentCard'
 import { useAgentState } from '../agentstate'
 import { ScreenCard } from './ScreenCard'
@@ -286,6 +287,11 @@ function readAgent(children: ReactNode): string | null {
 }
 function readMonitor(children: ReactNode): string | null {
   return readTagged(children, 'language-wumpy-monitor')
+}
+
+/** The words for a picture, from a `wumpy-image` block. See ImageCard. */
+function readImage(children: ReactNode): string | null {
+  return readTagged(children, 'language-wumpy-image')
 }
 
 /** Pulls the query out of a `wumpy-search` block. */
@@ -692,6 +698,13 @@ export const Markdown = memo(function Markdown({
           }
           const monitor = messageId ? readMonitor(children) : null
           if (monitor !== null) return <MonitorCard body={monitor} messageId={messageId!} />
+
+          /* Needs nothing from the chat but the message: it makes its own
+             picture, so it draws in a /image note as well as in an answer. */
+          const picture = messageId ? readImage(children) : null
+          if (picture !== null) {
+            return <ImageCard body={picture} complete={settled(picture)} messageId={messageId} madeAt={askedAt} />
+          }
 
           const query = onSearch ? readSearch(children) : null
           if (query) {

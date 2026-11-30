@@ -1,5 +1,5 @@
 import { deadlineFact, deadlineIn } from '@shared/deadline'
-import { app, clipboard, dialog, ipcMain, nativeImage, safeStorage, session, shell, Tray } from 'electron'
+import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, safeStorage, session, shell, Tray } from 'electron'
 import { cpus, homedir, hostname, release as osRelease, version as osVersion } from 'node:os'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -125,6 +125,8 @@ import { readPlan } from '@shared/steps'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
 import { readBuild, type Build } from '@shared/build'
+import { IMAGE_MODELS, readImageReply } from '@shared/image'
+import { ImageMaker } from './images'
 import {
   PROVIDERS,
   eyeReady,
@@ -2406,6 +2408,46 @@ function registerIpc(): void {
     return { ...result, problems: plan.problems, after }
   })
 
+  /* Pictures: made through the NVIDIA key, kept in Pictures/Wumpy. The
+     panel names a card, never a path, so it cannot open or copy anything
+     but a picture Wumpy made. */
+  const images = new ImageMaker(
+    (model) => cloud.speechKey(model),
+    () => join(app.getPath('pictures'), 'Wumpy'),
+    app.getPath('userData'),
+    (line) => console.log(`[wumpy] ${line}`)
+  )
+  ipcMain.handle(IPC.imageMake, async (_e, req: { prompt?: unknown; key?: unknown; again?: unknown }) => {
+    const result = await images.make(String(req?.prompt ?? ''), String(req?.key ?? ''), req?.again === true)
+    /* A picture is a file it wrote, and the log says where. */
+    if (result.ok && result.ms !== undefined && result.path) journal.add('write', result.path)
+    return result
+  })
+  ipcMain.handle(IPC.imageShown, (_e, key: unknown) => images.shown(String(key ?? '')))
+  ipcMain.handle(IPC.imageUse, async (_e, req: { key?: unknown; how?: unknown }) => {
+    const shown = images.shown(String(req?.key ?? ''))
+    if (!shown?.ok || !shown.path) return { ok: false, message: shown?.error ?? 'There is no picture to use.' }
+    if (req?.how === 'open') {
+      const why = await shell.openPath(shown.path)
+      return why ? { ok: false, message: why } : { ok: true, message: '' }
+    }
+    if (req?.how === 'folder') {
+      shell.showItemInFolder(shown.path)
+      return { ok: true, message: '' }
+    }
+    if (req?.how === 'copy') {
+      /* As PNG: what every app pastes. The clipboard is the async one now. */
+      const png = nativeImage.createFromPath(shown.path).toPNG()
+      try {
+        await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+      } catch (err) {
+        return { ok: false, message: `It could not be copied (${String(err).slice(0, 80)}).` }
+      }
+      return { ok: true, message: 'Copied.' }
+    }
+    return { ok: false, message: 'Not something a picture can do.' }
+  })
+
   ipcMain.handle(IPC.searchRun, async (_e, query: string) => {
     if (!settings.get('searchEnabled')) {
       return { results: [], provider: 'none', error: 'Search is turned off in settings.' }
@@ -3506,6 +3548,10 @@ app.on('second-instance', (_event, argv) => {
     void compareVoices()
     return
   }
+  if (argv.includes('--image-check')) {
+    void imageCheck()
+    return
+  }
   if (argv.includes('--hearing-check')) {
     void hearingCheck()
     return
@@ -3513,11 +3559,12 @@ app.on('second-instance', (_event, argv) => {
   /* A picture of the panel as it is drawn, without putting it on screen:
      for checking a change to how it looks. `--snapshot-type=/skills` types
      that into the composer first; `--snapshot-find=How often` then scrolls
-     the first element reading exactly that into view. Saved as panel.png
+     the first element reading exactly that into view; `--snapshot-wait=15000`
+     waits that long after typing, for a reply or a picture. Saved as panel.png
      in the user data folder. */
   if (argv.some((a) => a === '--panel-snapshot')) {
     const arg = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
-    void panelSnapshot(arg('snapshot-type'), arg('snapshot-find'))
+    void panelSnapshot(arg('snapshot-type'), arg('snapshot-find'), Number(arg('snapshot-wait')) || 2500)
     return
   }
   if (argv.includes('--verify-check')) {
@@ -3698,7 +3745,7 @@ function startsHidden(): boolean {
 }
 
 /** Wumpy's own launch flags, which describe one start and are not carried over. */
-const OWN_FLAGS = /^--(?:hidden|voice|toggle|restart|speech-check|voice-samples|compare-voices|hearing-check|memory-check|skill-check|agents-check|build-check(?:=.*)?|delegate-check|page-check=.*|compare-hearing|resume-chat=.*)$/
+const OWN_FLAGS = /^--(?:hidden|voice|toggle|restart|speech-check|voice-samples|compare-voices|image-check|hearing-check|memory-check|skill-check|agents-check|build-check(?:=.*)?|delegate-check|page-check=.*|compare-hearing|resume-chat=.*)$/
 
 async function restartWumpy(why: string, chatId: string | null): Promise<void> {
   if (restarting) return
@@ -4798,7 +4845,7 @@ async function verifyCheck(): Promise<void> {
   console.log(`[wumpy] verify check: after the output -> ${named ? 'names the check' : 'NO RECEIPT'}: ${JSON.stringify(answer.slice(0, 300))}`)
 }
 
-async function panelSnapshot(typed?: string, find?: string): Promise<void> {
+async function panelSnapshot(typed?: string, find?: string, waitMs = 2500): Promise<void> {
   const win = panel.liveWindow()
   if (!win) return
   if (typed) {
@@ -4808,7 +4855,7 @@ async function panelSnapshot(typed?: string, find?: string): Promise<void> {
         ta.dispatchEvent(new Event('input', { bubbles: true }));
         ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true })()`
     )
-    await new Promise((r) => setTimeout(r, 2500))
+    await new Promise((r) => setTimeout(r, Math.min(waitMs, 120_000)))
   }
   if (find) {
     await win.webContents.executeJavaScript(
@@ -5053,6 +5100,84 @@ function atSpeed(clip: { pcm: Buffer; sampleRate: number }, speed: number): Buff
   for (const part of parts)
     for (const v of part) out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32768))), (at++) * 2)
   return wavFrom(out, clip.sampleRate)
+}
+
+/**
+ * `wumpy --image-check`: which NVIDIA picture models the keys reach, and how
+ * long each takes. Every model in IMAGE_MODELS draws the same two prompts;
+ * any other function NVIDIA lists with a picture-ish name is named so it can
+ * be tried. The pictures go in userData/image-check, to look at.
+ */
+const IMAGE_CHECK_PROMPTS = ['a red fox sitting in fresh snow, watercolour', 'a cosy desk with a laptop showing a terminal, warm lamp light, photo']
+const IMAGE_CANDIDATES: Array<{ id: string; url: string; body: (p: string) => Record<string, unknown> }> = IMAGE_MODELS.flatMap((m) =>
+  (['wide', 'tall'] as const).map((shape) => ({ id: `${m.id} ${shape}`, url: m.url, body: (p: string) => m.body(p, shape) }))
+)
+
+async function imageCheck(): Promise<void> {
+  const say = (l: string): void => console.log(`[wumpy] image check: ${l}`)
+  const dir = join(app.getPath('userData'), 'image-check')
+  mkdirSync(dir, { recursive: true })
+  {
+    const k = await cloud.speechKey('image')
+    if (!k) return say('no NVIDIA key')
+    try {
+      const res = await fetch('https://api.nvcf.nvidia.com/v2/nvcf/functions', {
+        headers: { authorization: `Bearer ${k.key}`, accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000)
+      })
+      k.done(res.status)
+      const all = res.ok ? (((await res.json()) as { functions?: Array<{ name?: string; status?: string }> }).functions ?? []) : []
+      const pics = all.filter((f) => f.name && /flux|diffusion|sdxl|sd3|image|sana|kontext|stable|edify|picasso|bria|qwen/i.test(f.name))
+      say(`${all.length} functions; picture-ish: ${pics.map((f) => `${f.name} (${f.status ?? '?'})`).join(', ') || 'none'}`)
+    } catch (err) {
+      k.done(0)
+      say(`functions not listed (${String(err).slice(0, 100)})`)
+    }
+  }
+  const tries = [
+    ...IMAGE_MODELS.map((m) => ({ id: `${m.id} (as sent)`, url: m.url, body: (p: string) => m.body(p, 'square') })),
+    ...IMAGE_CANDIDATES
+  ]
+  for (const t of tries) {
+    for (const [n, prompt] of IMAGE_CHECK_PROMPTS.entries()) {
+      const k = await cloud.speechKey('image')
+      if (!k) {
+        say(`${t.id}: no key free`)
+        break
+      }
+      const start = Date.now()
+      let status = 0
+      let body: unknown = null
+      try {
+        const res = await fetch(t.url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${k.key}`, accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(t.body(prompt)),
+          signal: AbortSignal.timeout(90_000)
+        })
+        status = res.status
+        const text = await res.text()
+        try {
+          body = JSON.parse(text)
+        } catch {
+          body = { detail: text.slice(0, 200) }
+        }
+      } catch (err) {
+        body = { detail: String(err).slice(0, 160) }
+      }
+      k.done(status)
+      const ms = Date.now() - start
+      const got = readImageReply(status, body)
+      if ('error' in got) {
+        say(`${t.id}: prompt ${n + 1}: ${status} in ${ms}ms: ${got.error} ${status !== 200 ? JSON.stringify(body).slice(0, 300) : ''}`)
+        break
+      }
+      const file = join(dir, `${t.id.replace(/[^\w.-]+/g, '_')} ${n + 1}.jpg`)
+      writeFileSync(file, Buffer.from(got.base64, 'base64'))
+      say(`${t.id}: prompt ${n + 1}: ok in ${ms}ms, ${Math.round((got.base64.length * 3) / 4 / 1024)} KB -> ${file}`)
+    }
+  }
+  say('done')
 }
 
 /**

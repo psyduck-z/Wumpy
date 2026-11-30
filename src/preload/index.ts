@@ -11,6 +11,7 @@ import type { EnrolAnswer, VoiceprintState, WhoseAnswer } from '@shared/types'
 import type { Listening } from '@shared/meeting'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
+import type { ImageResult } from '@shared/image'
 import type { Skill, SkillSummary } from '@shared/skills'
 import type { LookResult } from '../main/look'
 import type {
@@ -141,6 +142,13 @@ const api = {
      * output and a main process is not.
      */
     run: (body: string, orders: Order[] = []): Promise<DesktopResult> => ipcRenderer.invoke(IPC.doRun, { body, orders })
+  },
+  image: {
+    /** Make a picture from words, or get the one this card made already (main/images.ts). */
+    make: (prompt: string, key: string, again = false): Promise<ImageResult> => ipcRenderer.invoke(IPC.imageMake, { prompt, key, again }),
+    shown: (key: string): Promise<ImageResult | null> => ipcRenderer.invoke(IPC.imageShown, key),
+    use: (key: string, how: 'open' | 'folder' | 'copy'): Promise<{ ok: boolean; message: string }> =>
+      ipcRenderer.invoke(IPC.imageUse, { key, how })
   },
   search: {
     /** Runs an approved web search. */

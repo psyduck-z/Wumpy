@@ -805,6 +805,7 @@ the rule that stops each one. The sources are the `SKILL.md` files in
 | `/skill-creator <what>` | Makes a new skill with you: a few questions, then the SKILL.md, saved as a command (`/skills new` uses it). It refuses to save one with nothing specific in it |
 | `/device-status <what>` | Charging (not just plugged in), Bluetooth, Wi-Fi, uptime, disk and memory, each from one exact command for Linux or Windows, read correctly |
 | `/html-game <game>` | A one-file game in Downloads that moves on the keys, runs at the same speed on a 120 Hz screen, never runs out of level, and restarts on R. Every speed is in one CONFIG block |
+| `/image-gen <what>` | A picture described the way FLUX reads it: text and logos that come out legible, wide for a wallpaper and tall for a poster, a change that keeps the rest of the picture, and setting it as the wallpaper |
 | `/own-windows <what>` | Opens a window and remembers its address, so "close that one" closes that one and not every window of the app; tabs by name |
 | `/delete-file <which>` | The file you mean, usually the one just made, sent to the bin and checked gone |
 | `/email <who, what>` | One compose window in Gmail, the recipient picked from the suggestions, read back, and sent only when you say send |
@@ -1014,6 +1015,7 @@ or Enter to accept.
 | `/resume` | Pick up a previous chat (`Ctrl+R`) |
 | `/chats`, `/history` | Browse saved chats |
 | `/delete` | Delete this chat (`/delete pick` for the list) |
+| `/image`, `/draw <what it shows>` | Make a picture: FLUX 3 klein through your NVIDIA key, about five seconds, saved in Pictures/Wumpy. Or just ask ("draw me a fox in the snow"). A wallpaper or banner comes out wide, a poster or phone wallpaper tall. The card has Open, Show in folder, Copy and Another |
 | `/rename`, `/title <text>` | Retitle this chat |
 | `/tier`, `/level` | Switch thinking level, keeping context |
 | `/model [name]` | Pick the model; a rough name ("nemotron super") is matched |

@@ -162,6 +162,7 @@ import { firstShown, foldsTranscript, hiddenCount, REVEAL_STEP } from './transcr
 import { activityFor } from '@shared/activity'
 import { standingOrders, taskLines } from '@shared/forbid'
 import { versionLines, versionSpoken } from '@shared/version'
+import { readPrompt } from '@shared/image'
 import { voiceprintNote } from './voiceprintnote'
 import { VoiceCalibration } from './components/VoiceCalibration'
 
@@ -2856,6 +2857,14 @@ function namedControls(shot: Attachment): string[] {
             return
           }
           await restartRef.current(why)
+          return
+        }
+        case 'image': {
+          /* The card makes it: the same one an answer's wumpy-image block
+             draws, so a typed /image and "draw me a fox" end up alike. */
+          const BT = '`'.repeat(3)
+          chat.note(`${BT}wumpy-image${NEWLINE}${readPrompt(action.prompt)}${NEWLINE}${BT}`)
+          tell('Drawing it now.')
           return
         }
         case 'version': {

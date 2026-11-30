@@ -58,7 +58,8 @@ const CARDS = {
   look: 'LookCard',
   search: 'SearchCard',
   link: 'LinkCard',
-  app: 'AppCard'
+  app: 'AppCard',
+  image: 'ImageCard'
 }
 
 check('every card kind has a family', Object.keys(K.KIND_FAMILY).sort(), Object.keys(CARDS).sort())

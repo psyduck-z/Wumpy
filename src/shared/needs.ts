@@ -125,7 +125,7 @@ const INSTALL_WORDS =
  * A name ending .png is naming a picture as plainly as the word is.
  */
 const PICTURE_WORDS =
-  /\b(picture|pictures|image|images|photo|photos|screenshot|screenshots|draw|drawing|sketch|render|diagram|chart|graph|logo|icon|wallpaper|video|videos|clip|recording|attached|attachment)\b|\.(png|jpe?g|gif|webp|bmp|tiff?|heic|svg|pdf)\b/i
+  /\b(picture|pictures|pic|pics|image|images|photo|photos|screenshot|screenshots|draw|drawing|sketch|render|illustration|illustrate|painting|poster|avatar|artwork|cartoon|imagine|diagram|chart|graph|logo|icon|wallpaper|video|videos|clip|recording|attached|attachment)\b|\.(png|jpe?g|gif|webp|bmp|tiff?|heic|svg|pdf)\b/i
 
 /**
  * Putting text into a file, which is the one thing with its own block.
@@ -215,6 +215,8 @@ const FENCES: Partial<Record<Capability, RegExp>> = {
   open: /```wumpy-open/,
   desktop: /```wumpy-do|```wumpy-screen/,
   write: /```wumpy-write/,
+  /* A picture made: "make it bluer" next needs the rules for making one. */
+  picture: /```wumpy-image/,
   agents: /```[ \t]*wumpy-(?:agent|monitor)/
 }
 

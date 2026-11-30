@@ -116,6 +116,7 @@ export type CommandAction =
   /** `/restart` — restart Wumpy and come back to this chat. */
   | { kind: 'restart' }
   | { kind: 'version' }
+  | { kind: 'image'; prompt: string }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -891,6 +892,17 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
         ? { kind: 'skill', name: name.toLowerCase(), args: rest.join(' ') }
         : { kind: 'error', message: 'Usage: /skill <name> <text>. `/skills` lists them.' }
     }
+  },
+  {
+    name: 'image',
+    aliases: ['imagine', 'draw', 'picture'],
+    hint: 'Make a picture from a description, saved in Pictures/Wumpy',
+    arg: 'description',
+    argRequired: true,
+    run: (arg) =>
+      (arg ?? '').trim()
+        ? { kind: 'image', prompt: (arg ?? '').trim() }
+        : { kind: 'error', message: 'Usage: `/image <what it shows>`, for example `/image a red fox asleep in snow, watercolour`.' }
   },
   {
     name: 'version',
