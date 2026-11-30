@@ -30,6 +30,8 @@ export const SHARED_SETTINGS = '@settings'
 /** The settings that follow them from device to device. */
 export const SHARED_KEYS = [
   'model',
+  'talkStyle',
+  'imageStyle',
   'hideOnBlur',
   'autoSave',
   'autoCompact',
@@ -168,6 +170,8 @@ export function merge(
 export function settingWords(keys: readonly SharedKey[]): string {
   const words: Partial<Record<SharedKey, string>> = {
     model: 'the model',
+    talkStyle: 'how Wumpy talks',
+    imageStyle: 'the picture style',
     thinking: 'thinking',
     speakVoice: 'the voice',
     speakRate: 'speaking speed',

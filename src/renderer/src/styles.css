@@ -4063,3 +4063,32 @@ input.field {
 .image-actions .spacer {
   flex: 1;
 }
+
+/* Settings: how Wumpy talks, and the picture style, in their words. */
+.style-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 10px;
+}
+.style-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.style-text {
+  width: 100%;
+  resize: vertical;
+  min-height: 44px;
+  line-height: 1.4;
+}
+.style-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.style-choices .btn.is-on {
+  border-color: rgb(var(--accent));
+  color: rgb(var(--text));
+}

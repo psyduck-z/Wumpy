@@ -167,6 +167,7 @@ import { savesIn, withoutKept } from '@shared/kept'
 import { commandFeedback } from '@shared/parsefail'
 import { asksToBuild, asksToKeep } from '@shared/needs'
 import { hangmanFacts } from '@shared/hangman'
+import { styleFacts } from '@shared/style'
 
 /**
  * Before anything else, so that whatever happens during startup is readable.
@@ -892,6 +893,7 @@ function factsFor(
     // an empty one.
     ...folderFacts(),
     ...channelFacts(handsFree),
+    ...styleFacts(settings.get('talkStyle'), settings.get('imageStyle')),
     ...agentFacts(chatId),
     ...(stopAt ? deadlineFact(stopAt, now.getTime()) : []),
     // One file the user owns, carried from chat to chat. See context.ts.

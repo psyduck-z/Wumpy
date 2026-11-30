@@ -525,6 +525,10 @@ export interface SavedChat extends ChatSummary {
 export interface WumpySettings {
   /** The hosted model to answer with. One model, no tiers. */
   model: string
+  /** How they want Wumpy to talk, in their words; empty is the default tone (@shared/style). */
+  talkStyle: string
+  /** The style every picture is drawn in, in their words; empty lets each picture choose. */
+  imageStyle: string
   dock: Dock
   /** Width of the full-height bar, in px. */
   tallWidth: number

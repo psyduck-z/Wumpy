@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApprovalMode, Dock, SyncInfo, VoiceprintState, WumpySettings } from '@shared/types'
+import { IMAGE_STYLES, STYLE_MAX, cleanStyle } from '@shared/style'
 import { DEFAULT_ENGINE, SEARCH_ENGINES, isSearchEngine } from '@shared/links'
 import { APP_WINDOW, ON_LINUX } from '../appwindow'
 import { DOCK_CYCLE } from './Header'
@@ -499,6 +500,24 @@ export function SettingsTab({
         )}
       </section>
 
+      {/* "allow me to add image preference and style of talking". */}
+      <section className="set-section">
+        <h2>Style</h2>
+        <StyleField
+          what="How Wumpy talks to you"
+          placeholder="e.g. short and direct, no jokes"
+          value={settings.talkStyle ?? ''}
+          onSave={(talkStyle) => void onPatch({ talkStyle })}
+        />
+        <StyleField
+          what="Picture style"
+          placeholder="e.g. simple, minimal, flat colours"
+          value={settings.imageStyle ?? ''}
+          onSave={(imageStyle) => void onPatch({ imageStyle })}
+          choices={IMAGE_STYLES}
+        />
+      </section>
+
       <section className="set-section">
         <h2>Commands and the web</h2>
         <Row what="Commands" sub={APPROVALS.find((a) => a.id === settings.approvalMode)?.sub} cmd="Shift+Tab">
@@ -582,6 +601,91 @@ export function SettingsTab({
           <Toggle on={settings.launchAtLogin} label="Start at login" onChange={toggle('launchAtLogin')} />
         </Row>
       </section>
+    </div>
+  )
+}
+
+/**
+ * One style, in their words: saved when they stop typing or leave the box,
+ * so there is no Save button to forget. The picture style has one-click
+ * starting points.
+ */
+function StyleField({
+  what,
+  placeholder,
+  value,
+  onSave,
+  choices
+}: {
+  what: string
+  placeholder: string
+  value: string
+  onSave(next: string): void
+  choices?: ReadonlyArray<{ name: string; style: string }>
+}): React.JSX.Element {
+  const [text, setText] = useState(value)
+  const [saved, setSaved] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => setText(value), [value])
+  const save = (next: string): void => {
+    if (timer.current) clearTimeout(timer.current)
+    const clean = cleanStyle(next)
+    if (clean === value) return
+    onSave(clean)
+    setSaved(true)
+    setTimeout(() => setSaved(false), 1500)
+  }
+  return (
+    <div className="style-field">
+      <label className="style-label">
+        <span>{what}</span>
+        {saved && <span className="set-sub">Saved</span>}
+      </label>
+      <textarea
+        className="field style-text"
+        rows={2}
+        maxLength={STYLE_MAX}
+        placeholder={placeholder}
+        aria-label={what}
+        value={text}
+        onChange={(e) => {
+          const next = e.target.value
+          setText(next)
+          if (timer.current) clearTimeout(timer.current)
+          timer.current = setTimeout(() => save(next), 800)
+        }}
+        onBlur={() => save(text)}
+      />
+      {choices && (
+        <div className="style-choices">
+          {choices.map((c) => (
+            <button
+              key={c.name}
+              type="button"
+              className={`btn btn-quiet ${cleanStyle(text) === c.style ? 'is-on' : ''}`}
+              title={c.style}
+              onClick={() => {
+                setText(c.style)
+                save(c.style)
+              }}
+            >
+              {c.name}
+            </button>
+          ))}
+          {text && (
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => {
+                setText('')
+                save('')
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

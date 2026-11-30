@@ -164,6 +164,7 @@ import { firstShown, foldsTranscript, hiddenCount, REVEAL_STEP } from './transcr
 import { activityFor } from '@shared/activity'
 import { standingOrders, taskLines } from '@shared/forbid'
 import { versionLines, versionSpoken } from '@shared/version'
+import { withImageStyle } from '@shared/style'
 import { readPrompt } from '@shared/image'
 import { voiceprintNote } from './voiceprintnote'
 import { VoiceCalibration } from './components/VoiceCalibration'
@@ -2871,7 +2872,9 @@ function namedControls(shot: Attachment): string[] {
           /* The card makes it: the same one an answer's wumpy-image block
              draws, so a typed /image and "draw me a fox" end up alike. */
           const BT = '`'.repeat(3)
-          chat.note(`${BT}wumpy-image${NEWLINE}${readPrompt(action.prompt)}${NEWLINE}${BT}`)
+          /* Their picture style from Settings: no model in between to add it. */
+          const style = (await window.wumpy.settings.get().catch(() => null))?.imageStyle
+          chat.note(`${BT}wumpy-image${NEWLINE}${withImageStyle(readPrompt(action.prompt), style)}${NEWLINE}${BT}`)
           tell('Drawing it now.')
           return
         }

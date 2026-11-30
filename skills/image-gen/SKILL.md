@@ -18,15 +18,15 @@ The SHAPE comes from the words in the line, so put the right one in:
 
 ## Writing the line
 
-FLUX reads a plain sentence, most important first. In this order, 20-60 words:
-subject and what it is doing -> where -> style or medium -> light -> framing -> colours.
-`a red fox curled up asleep on a mossy log in a pine forest, watercolour, soft morning light through mist, close-up, muted greens and orange`
+Only what they asked for. "Draw a pig" is `a pig, plain white background` - not a pig in a farmyard with a barn, sun and grass. Add a setting, objects, light or a style only when they name one; if they set a picture style in Settings, it is in your instructions - use it.
+
+When they describe more, most important first: subject -> where -> style -> light -> framing -> colours.
 
 - Concrete nouns, not adjectives about quality. "beautiful, stunning, 8k, masterpiece" change nothing.
 - Say what IS there. "no people" draws people; write "an empty street".
 - Words on the picture: in double quotes, four words at most, and say where: `a neon sign above the door that reads "OPEN LATE"`. Longer text comes out misspelt.
-- Counts above three, hands close up and real people's faces go wrong. Keep hands out of frame unless they matter; describe a type of person, never a named one.
-- A vague ask ("draw something cool"): choose something specific yourself and say what in a few words. Do not ask first.
+- Counts above three, hands close up and real people's faces go wrong. Describe a type of person, never a named one.
+- A vague ask ("draw something cool"): choose one specific thing yourself and say what in a few words. Do not ask first.
 
 ## Styles that work
 

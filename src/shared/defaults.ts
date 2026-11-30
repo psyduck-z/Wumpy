@@ -7,6 +7,10 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   // The one model. Chosen by measurement, not by name - see assistant.ts.
   model: DEFAULT_MODEL,
 
+  /* Their words, or nothing: see @shared/style. */
+  talkStyle: '',
+  imageStyle: '',
+
   dock: 'right',
   /* Wider than the first 440 / 460 x 420: "make the panel in windows a bit
      wider, so that all the text fits and skills are easy to see". See
