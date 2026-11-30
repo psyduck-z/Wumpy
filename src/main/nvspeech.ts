@@ -14,12 +14,18 @@
  * token. The .proto files are NVIDIA's own (resources/riva, MIT licensed), and
  * @grpc/grpc-js is pure JavaScript, so this is identical on Windows and Linux.
  */
-import * as grpc from '@grpc/grpc-js'
-import * as protoLoader from '@grpc/proto-loader'
+import type * as grpc from '@grpc/grpc-js'
 import { resourcePath } from './tray'
 import { forMagpie } from '@shared/voicetext'
 
 const HOST = 'grpc.nvcf.nvidia.com:443'
+
+/**
+ * gRPC, loaded the first time Wumpy hears or speaks through NVIDIA: ~29 MB
+ * that someone who only types never needs. "make it not take up as much RAM".
+ */
+let loadedRpc: typeof grpc | null = null
+const rpc = (): typeof grpc => (loadedRpc ??= require('@grpc/grpc-js') as typeof grpc)
 
 /**
  * The hosted models, by their function ids on build.nvidia.com. Kept
@@ -153,7 +159,7 @@ let loaded: Loaded | null = null
 function load(): Loaded {
   if (loaded) return loaded
   const root = resourcePath('riva')
-  const definition = protoLoader.loadSync(['riva/proto/riva_asr.proto', 'riva/proto/riva_tts.proto'], {
+  const definition = (require('@grpc/proto-loader') as typeof import('@grpc/proto-loader')).loadSync(['riva/proto/riva_asr.proto', 'riva/proto/riva_tts.proto'], {
     includeDirs: [root],
     keepCase: true,
     longs: Number,
@@ -162,7 +168,7 @@ function load(): Loaded {
     oneofs: true
   })
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const pkg = grpc.loadPackageDefinition(definition) as any
+  const pkg = rpc().loadPackageDefinition(definition) as any
   const riva = pkg.nvidia.riva
   loaded = { asr: riva.asr.RivaSpeechRecognition, tts: riva.tts.RivaSpeechSynthesis }
   return loaded
@@ -171,13 +177,13 @@ function load(): Loaded {
 /** gRPC status, in the HTTP terms the key rotation already understands. */
 function httpStatus(code: number | undefined): number {
   switch (code) {
-    case grpc.status.UNAUTHENTICATED:
+    case rpc().status.UNAUTHENTICATED:
       return 401
-    case grpc.status.PERMISSION_DENIED:
+    case rpc().status.PERMISSION_DENIED:
       return 403
-    case grpc.status.RESOURCE_EXHAUSTED:
+    case rpc().status.RESOURCE_EXHAUSTED:
       return 429
-    case grpc.status.OK:
+    case rpc().status.OK:
       return 200
     default:
       return 500
@@ -200,7 +206,7 @@ const clients = new Map<grpc.ServiceClientConstructor, grpc.Client>()
 function clientFor(Client: grpc.ServiceClientConstructor): grpc.Client {
   let client = clients.get(Client)
   if (!client) {
-    client = new Client(HOST, grpc.credentials.createSsl(), {
+    client = new Client(HOST, rpc().credentials.createSsl(), {
       /* Without this a channel left alone for a while is found dead only by
          the next call, which then waits out the reconnect. */
       'grpc.keepalive_time_ms': 60_000,
@@ -213,7 +219,7 @@ function clientFor(Client: grpc.ServiceClientConstructor): grpc.Client {
 
 /** A channel that failed is dropped, so the next call starts a clean one. */
 function dropClient(Client: grpc.ServiceClientConstructor, code: number | undefined): void {
-  if (code !== grpc.status.UNAVAILABLE && code !== grpc.status.INTERNAL && code !== grpc.status.UNKNOWN) return
+  if (code !== rpc().status.UNAVAILABLE && code !== rpc().status.INTERNAL && code !== rpc().status.UNKNOWN) return
   clients.get(Client)?.close()
   clients.delete(Client)
   answeredAt.delete(Client)
@@ -312,9 +318,9 @@ function call<Req, Res>(
   fresh = false
 ): Promise<Res> {
   const client = fresh
-    ? new Client(HOST, grpc.credentials.createSsl(), { 'grpc.keepalive_time_ms': 60_000, 'grpc.keepalive_timeout_ms': 10_000 })
+    ? new Client(HOST, rpc().credentials.createSsl(), { 'grpc.keepalive_time_ms': 60_000, 'grpc.keepalive_timeout_ms': 10_000 })
     : clientFor(Client)
-  const metadata = new grpc.Metadata()
+  const metadata = new (rpc().Metadata)()
   metadata.set('function-id', functionId)
   metadata.set('authorization', `Bearer ${borrowed.key}`)
   return new Promise<Res>((resolve, reject) => {
@@ -324,7 +330,7 @@ function call<Req, Res>(
       metadata,
       { deadline: Date.now() + timeoutMs },
       (err: grpc.ServiceError | null, response: Res) => {
-        borrowed.done(httpStatus(err?.code ?? grpc.status.OK))
+        borrowed.done(httpStatus(err?.code ?? rpc().status.OK))
         if (fresh) client.close()
         if (err) {
           if (!fresh) dropClient(Client, err.code)
@@ -517,7 +523,7 @@ export async function synthesizeStream(
     voice_name: voice
   }
   const Client = load().tts
-  const metadata = new grpc.Metadata()
+  const metadata = new (rpc().Metadata)()
   metadata.set('function-id', functionId)
   metadata.set('authorization', `Bearer ${borrowed.key}`)
 
@@ -568,7 +574,7 @@ export async function synthesizeStream(
     borrowed.done(status)
     throw new Error(`NVIDIA SynthesizeOnline: ${streamed.why}`)
   }
-  if (streamed.code === grpc.status.UNIMPLEMENTED && ours) onlineRefused = true
+  if (streamed.code === rpc().status.UNIMPLEMENTED && ours) onlineRefused = true
   dropClient(Client, streamed.code)
   const response = await call<unknown, { audio?: Buffer }>(Client, 'Synthesize', request, borrowed, functionId, 30_000)
   const pcm = response.audio ?? Buffer.alloc(0)
@@ -597,7 +603,7 @@ function streamOn(
   borrowed: BorrowedKey,
   onAudio: (pcm: Buffer) => void
 ): { done: Promise<{ ok: true } | { ok: false; code: number | undefined; why: string }>; cancel(): void } {
-  const metadata = new grpc.Metadata()
+  const metadata = new (rpc().Metadata)()
   metadata.set('function-id', SPEECH_MODELS.talk)
   metadata.set('authorization', `Bearer ${borrowed.key}`)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -683,7 +689,7 @@ export async function synthesizeHedged(
       return
     }
     console.log(`[wumpy] Magpie had said nothing ${Date.now() - started}ms after asking: asked again on a new connection`)
-    begin(k, new Client(HOST, grpc.credentials.createSsl(), { 'grpc.keepalive_time_ms': 60_000, 'grpc.keepalive_timeout_ms': 10_000 }), true)
+    begin(k, new Client(HOST, rpc().credentials.createSsl(), { 'grpc.keepalive_time_ms': 60_000, 'grpc.keepalive_timeout_ms': 10_000 }), true)
     raceSettled = true
   }, hedgeMs)
 
@@ -712,7 +718,7 @@ export async function synthesizeHedged(
     const failed = runs.map((r) => r.ended).find((e): e is Extract<Ended, { ok: false }> => Boolean(e && !e.ok))
     const status = failed ? httpStatus(failed.code) : 200
     if (status === 401 || status === 403 || status === 429) throw new Error(`NVIDIA SynthesizeOnline: ${failed?.why}`)
-    if (failed?.code === grpc.status.UNIMPLEMENTED) onlineRefused = true
+    if (failed?.code === rpc().status.UNIMPLEMENTED) onlineRefused = true
     if (failed) dropClient(Client, failed.code)
     /* Nothing from any of them: one plain try, as synthesizeStream makes. */
     const k = await borrow()
@@ -730,7 +736,7 @@ export async function synthesizeHedged(
     if (i === winner) continue
     /* Cancelled is this side's doing; a 429 or a refused key before that is
        the key's, and has to be reported so it rests. */
-    const lost = r.ended && !r.ended.ok && r.ended.code !== grpc.status.CANCELLED ? httpStatus(r.ended.code) : 200
+    const lost = r.ended && !r.ended.ok && r.ended.code !== rpc().status.CANCELLED ? httpStatus(r.ended.code) : 200
     r.key.done(lost)
     if (r.fresh) r.client.close()
   }

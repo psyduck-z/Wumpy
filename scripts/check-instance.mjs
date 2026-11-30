@@ -113,9 +113,8 @@ check('unless it is asked not to', /includes\('--show'\)/.test(restart), true)
 check('and it says which it did', /starting in the tray/.test(restart), true)
 check(
   'a hidden second launch does not raise the first',
-  /second-instance', \(_event, argv\) => \{[\s\S]{0,120}argv\.includes\('--hidden'\)\) return/.test(
-    main
-  ),
+  /function fromOutside\(argv: string\[\]\): void \{[\s\S]{0,120}argv\.includes\('--hidden'\)\) return/.test(main) &&
+    /app\.on\('second-instance', \(_event, argv\) => fromOutside\(argv\)\)/.test(main),
   true
 )
 

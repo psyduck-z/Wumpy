@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import type { AppUpdater } from 'electron-updater'
 import type { UpdateState } from '@shared/types'
 import { checkSource, installFromSource, whatsNew, type SourceCheck } from './sourceupdate'
 
@@ -54,6 +54,16 @@ export function updateState(): UpdateState {
   return state
 }
 
+/**
+ * electron-updater, loaded the first time it is used: only a Windows build
+ * downloads updates, and loading it costs ~15 MB that a Linux Wumpy, which
+ * updates from its source folder, would carry for nothing. "make it not
+ * take up as much RAM".
+ */
+let loadedUpdater: AppUpdater | null = null
+const updater = (): AppUpdater =>
+  (loadedUpdater ??= (require('electron-updater') as typeof import('electron-updater')).autoUpdater)
+
 const failed = (err: unknown): string => String((err as Error)?.message ?? err).slice(0, 200)
 
 /** Looks now: on start, every 30 minutes, and from the panel. */
@@ -64,7 +74,7 @@ export function checkForUpdate(): void {
   }
   if (!deps || state.stage === 'downloading' || state.stage === 'ready') return
   set({ stage: 'checking' })
-  autoUpdater.checkForUpdates().catch((err) => {
+  updater().checkForUpdates().catch((err) => {
     deps?.log(`[update] could not check: ${failed(err)}`)
     set({ stage: 'failed', checkedAt: Date.now() })
   })
@@ -209,28 +219,28 @@ export function startUpdates(d: UpdateDeps): void {
   }
   if (process.platform !== 'win32') return
   deps = d
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  updater().autoDownload = true
+  updater().autoInstallOnAppQuit = true
   /* Its own logger would write a second log nobody reads; this one is
      wumpy.log, which is where anyone looks. */
-  autoUpdater.logger = null
-  autoUpdater.on('update-available', (info) => {
+  updater().logger = null
+  updater().on('update-available', (info) => {
     d.log(`[update] ${info.version} is out; downloading it`)
     set({ stage: 'downloading', next: info.version, percent: 0, checkedAt: Date.now() })
   })
-  autoUpdater.on('download-progress', (p) => {
+  updater().on('download-progress', (p) => {
     const percent = Math.floor(p.percent)
     if (percent !== state.percent) set({ percent })
   })
-  autoUpdater.on('update-downloaded', (info) => {
+  updater().on('update-downloaded', (info) => {
     d.log(`[update] ${info.version} downloaded; it installs at the next restart, or once Wumpy is idle`)
     set({ stage: 'ready', next: info.version, percent: 100 })
   })
-  autoUpdater.on('update-not-available', (info) => {
+  updater().on('update-not-available', (info) => {
     d.log(`[update] up to date (${info.version})`)
     set({ stage: 'current', next: undefined, checkedAt: Date.now() })
   })
-  autoUpdater.on('error', (err) => {
+  updater().on('error', (err) => {
     d.log(`[update] could not check: ${failed(err)}`)
     /* A download that failed is looked for again at the next check. */
     if (state.stage !== 'ready') set({ stage: 'failed', checkedAt: Date.now() })
@@ -254,6 +264,6 @@ export function startUpdates(d: UpdateDeps): void {
 export function restartIntoUpdate(log: (line: string) => void): boolean {
   if (linux || state.stage !== 'ready') return false
   log(`[update] restarting into ${state.next}`)
-  autoUpdater.quitAndInstall(true, true)
+  updater().quitAndInstall(true, true)
   return true
 }

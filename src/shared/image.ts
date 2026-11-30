@@ -55,6 +55,13 @@ const GENAI = 'https://ai.api.nvidia.com/v1/genai/'
  * a terminal, drew both); FLUX.2 klein 3-7 s and close behind. FLUX.1 dev
  * and schnell never answered inside three minutes, and Stable Diffusion and
  * Qwen-Image are not on the key at all.
+ *
+ * Editing ("how do we add kontext"), measured 2026-12-01: not possible on
+ * the free key. FLUX.1 Kontext's sample did not answer in four minutes, and
+ * a picture of ours - inline, as a list, raw base64 - is refused by Kontext,
+ * FLUX 3 klein and FLUX.2 klein alike: 422 "Expected: example_id, got:
+ * base64". The hosted preview edits only NVIDIA's three sample pictures,
+ * and the NVCF asset upload that would take a real one answers 410.
  */
 export const IMAGE_MODELS: readonly ImageModel[] = [
   {

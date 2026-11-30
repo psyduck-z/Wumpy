@@ -565,7 +565,7 @@ check('and what one refuses is not held against the voice in use', /if \(onlineR
     const lastSpeech = 32 * rate - c[c.length - 1]
     check('a cut leaves talking after it, not the room', c.length === 1 && lastSpeech >= rate, true)
   }
-  check('a losing race reports its own failure, so a limited key rests', /r\.ended\.code !== grpc\.status\.CANCELLED \? httpStatus\(r\.ended\.code\) : 200/.test(nv), true)
+  check('a losing race reports its own failure, so a limited key rests', /r\.ended\.code !== rpc\(\)\.status\.CANCELLED \? httpStatus\(r\.ended\.code\) : 200/.test(nv), true)
   check('a turn hears the pieces at once, and joins them', /const parts = await Promise\.all\(wavs\.map\(\(w\) => hearOnline\(w\)\)\)/.test(main), true)
 }
 /* "First sound 7249ms after asking": Magpie's one connection sat for 18.6s

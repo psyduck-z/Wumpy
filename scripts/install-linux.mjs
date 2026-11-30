@@ -77,7 +77,31 @@ function lstatExists(path) {
 
 const bin = join(home, '.local', 'bin', 'wumpy')
 mkdirSync(join(home, '.local', 'bin'), { recursive: true })
-writeFileSync(bin, `#!/bin/sh\nexec "${join(appDir, 'wumpy')}" "$@"\n`)
+/*
+ * Alt+J, the earbuds and the app launcher say toggle, voice or show to the
+ * Wumpy already running, over its socket (main/index.ts, listenForLauncher):
+ * curl answers in milliseconds, where starting a second Electron only to
+ * pass the word on took 2-3 seconds. Nothing answering - not running, or
+ * an older copy - and it starts Electron exactly as before.
+ */
+writeFileSync(
+  bin,
+  [
+    '#!/bin/sh',
+    'case "$*" in',
+    "  --toggle) say=toggle ;;",
+    "  --voice) say=voice ;;",
+    "  '') say=show ;;",
+    "  *) say= ;;",
+    'esac',
+    'sock="$XDG_RUNTIME_DIR/wumpy.sock"',
+    'if [ -n "$say" ] && [ -n "$XDG_RUNTIME_DIR" ] && [ -S "$sock" ] && command -v curl >/dev/null 2>&1; then',
+    '  curl -sf --max-time 2 --unix-socket "$sock" "http://wumpy/$say" >/dev/null 2>&1 && exit 0',
+    'fi',
+    `exec "${join(appDir, 'wumpy')}" "$@"`,
+    ''
+  ].join('\n')
+)
 chmodSync(bin, 0o755)
 console.log(`command  -> ${bin}`)
 

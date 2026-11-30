@@ -1,7 +1,8 @@
 import { deadlineFact, deadlineIn } from '@shared/deadline'
 import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, safeStorage, session, shell, Tray } from 'electron'
 import { cpus, homedir, hostname, release as osRelease, version as osVersion } from 'node:os'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
 import { IPC } from '@shared/types'
@@ -222,6 +223,19 @@ app.setAppUserModelId('dev.psyduckz.wumpy')
  * every key. Omarchy runs gnome-keyring, so ask for it by name.
  */
 if (process.platform === 'linux') app.commandLine.appendSwitch('password-store', 'gnome-libsecret')
+/*
+ * "make it not take up as much RAM". Measured on the T2 MacBook (PSS, every
+ * Wumpy process, 20 s after start): 272 MB, of which Wumpy's own data is
+ * ~10 MB in each of main and the panel - the rest is Chromium.
+ *
+ *   the network service in this process   -12 MB, one process fewer   kept
+ *   GPU drawing off                        -21 MB                     not kept
+ *
+ * GPU off broke WebGL, so a 3D game Wumpy wrote failed its page check and
+ * would have been "fixed" for nothing; SwiftShader to bring WebGL back put
+ * 17 MB back into the GPU process, leaving 7 MB for drawing on the CPU.
+ */
+if (process.platform === 'linux') app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
 /* Before anything opens the cache, which is why it is here and not in the
    ready handler: see @main/disk, where the 26 MB came from. */
 capDiskCache()
@@ -3519,6 +3533,7 @@ void app.whenReady().then(async () => {
 
   registerIpc()
   panel.create()
+  listenForLauncher()
 
   // One subprocess, once, and nothing waits for it: until it lands the facts
   // use an existence-checked guess, which is already right on an ordinary
@@ -3575,7 +3590,7 @@ void app.whenReady().then(async () => {
  * here - so the flag has to be read from the event rather than from its own
  * process.argv, which belongs to a start that happened hours ago.
  */
-app.on('second-instance', (_event, argv) => {
+function fromOutside(argv: string[]): void {
   if (argv.includes('--hidden')) return
   // `wumpy --restart`: the same restart as /restart and the tray's.
   if (argv.includes('--restart')) {
@@ -3598,6 +3613,10 @@ app.on('second-instance', (_event, argv) => {
   }
   if (argv.includes('--image-check')) {
     void imageCheck()
+    return
+  }
+  if (argv.includes('--ram-check')) {
+    void ramCheck()
     return
   }
   if (argv.includes('--hearing-check')) {
@@ -3684,7 +3703,53 @@ app.on('second-instance', (_event, argv) => {
     return
   }
   panel?.show('a second Wumpy was started')
-})
+}
+app.on('second-instance', (_event, argv) => fromOutside(argv))
+
+/**
+ * Alt+J without starting a second Wumpy.
+ *
+ * "on this machine, it takes like a 3 sec delay to open". The Hyprland
+ * binding ran `wumpy --toggle`, which booted a whole second Electron - 2.2
+ * to 3.4 seconds measured on the T2 MacBook - only to hand the word
+ * "toggle" to this one and quit; the panel itself is on screen within a
+ * millisecond of hearing it. So this one listens on a socket in the
+ * user's runtime folder (theirs alone, 0700), and the `wumpy` launcher
+ * (scripts/install-linux.mjs) says toggle, voice or show there with curl,
+ * falling back to starting Electron as before when nothing answers.
+ *
+ * Only the installed copy, with its own data folder: a test copy started
+ * with --user-data-dir must not take the shortcut from the real one.
+ */
+const LAUNCH_SOCKET = 'wumpy.sock'
+const SOCKET_SAYS: Record<string, string[]> = { '/toggle': ['--toggle'], '/voice': ['--voice'], '/show': [] }
+function listenForLauncher(): void {
+  const dir = process.env.XDG_RUNTIME_DIR
+  if (process.platform !== 'linux' || !dir || app.commandLine.hasSwitch('user-data-dir')) return
+  const path = join(dir, LAUNCH_SOCKET)
+  rmSync(path, { force: true })
+  const server = createHttpServer((req, res) => {
+    const argv = SOCKET_SAYS[req.url ?? '']
+    res.writeHead(argv ? 200 : 404).end()
+    if (argv) fromOutside(argv)
+  })
+  server.on('error', (err) => console.log(`[wumpy] launcher socket: ${String(err).slice(0, 120)}`))
+  let mine = -1
+  server.listen(path, () => {
+    chmodSync(path, 0o600)
+    mine = statSync(path).ino
+    console.log(`[wumpy] launcher socket: ${path}`)
+  })
+  app.on('will-quit', () => {
+    server.close()
+    /* Only if it is still ours: a restarted Wumpy may already have made its own. */
+    try {
+      if (statSync(path).ino === mine) rmSync(path, { force: true })
+    } catch {
+      /* gone already */
+    }
+  })
+}
 
 /**
  * Restarting, from /restart, the tray, `wumpy --restart`, or "restart
@@ -3794,7 +3859,7 @@ function startsHidden(): boolean {
 }
 
 /** Wumpy's own launch flags, which describe one start and are not carried over. */
-const OWN_FLAGS = /^--(?:hidden|voice|toggle|restart|speech-check|voice-samples|compare-voices|image-check|hearing-check|memory-check|skill-check|agents-check|build-check(?:=.*)?|delegate-check|page-check=.*|compare-hearing|resume-chat=.*)$/
+const OWN_FLAGS = /^--(?:hidden|voice|toggle|restart|speech-check|voice-samples|compare-voices|image-check|ram-check|hearing-check|memory-check|skill-check|agents-check|build-check(?:=.*)?|delegate-check|page-check=.*|compare-hearing|resume-chat=.*)$/
 
 async function restartWumpy(why: string, chatId: string | null): Promise<void> {
   if (restarting) return
@@ -5236,6 +5301,30 @@ async function imageCheck(): Promise<void> {
     }
   }
   say('done')
+}
+
+/**
+ * `wumpy --ram-check`: where the memory goes, per process and inside the
+ * main one. "make it not take up as much RAM" - measured, not guessed.
+ */
+async function ramCheck(): Promise<void> {
+  const say = (l: string): void => console.log(`[wumpy] ram check: ${l}`)
+  const mb = (kb: number): string => `${(kb / 1024).toFixed(0)} MB`
+  let total = 0
+  for (const m of app.getAppMetrics()) {
+    total += m.memory.workingSetSize
+    say(`${m.type}${m.serviceName ? ` (${m.serviceName})` : ''}: ${mb(m.memory.workingSetSize)} working set, ${mb(m.memory.privateBytes ?? 0)} private`)
+  }
+  say(`all: ${mb(total)}`)
+  const u = process.memoryUsage()
+  say(`main: rss ${(u.rss / 1e6).toFixed(0)} MB, heap ${(u.heapUsed / 1e6).toFixed(0)}/${(u.heapTotal / 1e6).toFixed(0)} MB, external ${(u.external / 1e6).toFixed(0)} MB, buffers ${(u.arrayBuffers / 1e6).toFixed(0)} MB`)
+  const win = panel.liveWindow()
+  if (win) {
+    const r = (await win.webContents.executeJavaScript(
+      `(() => { const m = performance.memory; return m ? { used: m.usedJSHeapSize, total: m.totalJSHeapSize, nodes: document.getElementsByTagName('*').length } : null })()`
+    )) as { used: number; total: number; nodes: number } | null
+    if (r) say(`panel: heap ${(r.used / 1e6).toFixed(0)}/${(r.total / 1e6).toFixed(0)} MB, ${r.nodes} elements`)
+  }
 }
 
 /**
