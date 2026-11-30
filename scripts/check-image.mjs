@@ -98,5 +98,16 @@ check('and it makes the same card', /case 'image': \{[\s\S]{0,400}wumpy-image/.t
 check('the panel names a card, never a path', /ipcMain\.handle\(IPC\.imageUse, async \(_e, req: \{ key\?: unknown; how\?: unknown \}\)/.test(main), true)
 check('an old chat does not spend a request by itself', /FRESH_MS/.test(card) && /fresh && claimOnce/.test(card), true)
 
+/* "i can choose to download or put into gallery or both" */
+const taken = new Set(['fox.jpg', 'fox (2).jpg'])
+check('a download never writes over one already there', I.freeName('fox.jpg', (n) => taken.has(n)), 'fox (3).jpg')
+check('and a free name is kept as it is', I.freeName('cat.jpg', (n) => taken.has(n)), 'cat.jpg')
+check('the card offers Download, Add to gallery and Both', ['Download', 'Add to gallery', 'Both'].every((w) => card.includes(`>\n                ${w}\n`)), true)
+check('a new picture waits in Wumpy, not in their Pictures', /\(\) => join\(app\.getPath\('userData'\), 'images'\)/.test(main) && !/getPath\('pictures'\), 'Wumpy'/.test(main), true)
+check('the gallery is reached by id, never a path', /ipcMain\.handle\(IPC\.galleryUse, async \(_e, req: \{ id\?: unknown; how\?: unknown \}\)/.test(main), true)
+check('the gallery keeps its own copy', /copyFileSync\(path, this\.file\(id\)\)/.test(readFileSync('src/main/gallery.ts', 'utf8')), true)
+check('Images is a tab', /id: 'images', label: 'Images'/.test(readFileSync('src/renderer/src/components/Tabs.tsx', 'utf8')), true)
+check('deleting from the gallery asks first', /confirming \?/.test(readFileSync('src/renderer/src/components/ImagesTab.tsx', 'utf8')), true)
+
 console.log(failed ? `\n${failed} image check(s) FAILED` : '\nall image checks pass')
 process.exit(failed ? 1 : 0)

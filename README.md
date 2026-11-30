@@ -1015,7 +1015,7 @@ or Enter to accept.
 | `/resume` | Pick up a previous chat (`Ctrl+R`) |
 | `/chats`, `/history` | Browse saved chats |
 | `/delete` | Delete this chat (`/delete pick` for the list) |
-| `/image`, `/draw <what it shows>` | Make a picture: FLUX 3 klein through your NVIDIA key, about five seconds, saved in Pictures/Wumpy. Or just ask ("draw me a fox in the snow"). A wallpaper or banner comes out wide, a poster or phone wallpaper tall. The card has Open, Show in folder, Copy and Another |
+| `/image`, `/draw <what it shows>` | Make a picture: FLUX 3 klein through your NVIDIA key, about five seconds. Or just ask ("draw me a fox in the snow"). A wallpaper or banner comes out wide, a poster or phone wallpaper tall. The card has Download (into Downloads), Add to gallery (the Images tab), Both, Open, Copy and Another |
 | `/rename`, `/title <text>` | Retitle this chat |
 | `/tier`, `/level` | Switch thinking level, keeping context |
 | `/model [name]` | Pick the model; a rough name ("nemotron super") is matched |
@@ -1352,13 +1352,16 @@ committed. It runs automatically on `npm install`.
 
 ## Settings
 
-The **Settings** tab (Ctrl+3, or Ctrl+,) has the switches without the
+The **Settings** tab (Ctrl+4, or Ctrl+,) has the switches without the
 commands: sync - paired devices with when each last synced, **Show a code** /
 **Pair** for a new one, GitHub on or off - then the model, thinking, self-review,
 what runs without asking, search engine, voice and "only my voice", where the
 panel sits and starting at login. Each row's tooltip names the command that
 does the same. The **Skills** tab (Ctrl+2) lists every skill: click one to put
-`/name ` in the box. The chat stays as it was underneath either.
+`/name ` in the box. The **Images** tab (Ctrl+3) is the gallery: every picture
+you pressed **Add to gallery** on, kept as Wumpy's own copy so it outlives the
+chat it came from; open one to download, copy or delete it. The chat stays as
+it was underneath all of them.
 
 Or tray → **Open settings file**, or edit `%APPDATA%\Wumpy\settings.json`. Model
 and toggle changes apply immediately; hotkey changes apply on restart.

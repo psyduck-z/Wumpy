@@ -1,25 +1,42 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { writeAtomic } from './atomic'
 import { IMAGE_MODELS, imageFileName, readImageReply, readPrompt, shapeOf, type ImageResult } from '@shared/image'
 
 /**
- * Making a picture and keeping it (@shared/image for the why).
+ * Making a picture and holding it (@shared/image for the why).
  *
- * Each picture is saved in Pictures/Wumpy under a name made from its prompt,
- * and remembered by the card that asked for it, so reopening a chat shows the
- * picture it made then instead of spending another request on a new one.
+ * "when ai creates an image, i can choose to download or put into gallery
+ * or both." So a new picture is not dropped in their Pictures folder any
+ * more: it waits in a holding folder in Wumpy's own data, under a name made
+ * from its prompt, until the card's Download (main/index.ts) or Add to
+ * gallery (main/gallery.ts) copies it somewhere theirs.
+ *
+ * It is remembered by the card that asked for it, so reopening a chat shows
+ * the picture it made then, and what was done with it, instead of spending
+ * another request on a new one.
  */
 
 type KeyFor = (model: string) => Promise<{ key: string; done(status: number): void } | null>
 
 const KEY = /^[\w:.-]{1,200}$/
-/** Enough remembered pictures for any chat anyone reopens; the files themselves stay. */
+/** Enough remembered pictures for any chat anyone reopens. */
 const KEEP = 500
+
+/** One card's picture. An index from before this was only the path. */
+export interface Held {
+  path: string
+  prompt?: string
+  model?: string
+  /** Where Download put its copy. */
+  downloaded?: string
+  /** Its id in the gallery. */
+  gallery?: string
+}
 
 export class ImageMaker {
   private readonly index: string
-  private made: Record<string, string> | null = null
+  private made: Record<string, Held> | null = null
   private readonly running = new Map<string, Promise<ImageResult>>()
 
   constructor(
@@ -31,33 +48,75 @@ export class ImageMaker {
     this.index = join(userData, 'images.json')
   }
 
-  private load(): Record<string, string> {
+  private load(): Record<string, Held> {
     if (this.made) return this.made
+    const made: Record<string, Held> = {}
     try {
-      const o = JSON.parse(readFileSync(this.index, 'utf8')) as unknown
-      this.made = o && typeof o === 'object' ? (o as Record<string, string>) : {}
+      const o = JSON.parse(readFileSync(this.index, 'utf8')) as Record<string, unknown>
+      for (const [k, v] of Object.entries(o && typeof o === 'object' ? o : {})) {
+        if (typeof v === 'string') made[k] = { path: v }
+        else if (v && typeof v === 'object' && typeof (v as Held).path === 'string') made[k] = v as Held
+      }
     } catch {
-      this.made = {}
+      /* none yet */
     }
-    return this.made
+    this.made = made
+    return made
   }
 
-  private remember(key: string, path: string): void {
+  /** Only a file in the holding folder is Wumpy's to delete; one in Pictures/Wumpy from before is theirs. */
+  private held(path: string): boolean {
+    return resolve(path).startsWith(resolve(this.dir()) + sep)
+  }
+
+  private drop(entry: Held | undefined): void {
+    if (entry && this.held(entry.path)) rmSync(entry.path, { force: true })
+  }
+
+  private save(): void {
+    writeAtomic(this.index, JSON.stringify(this.load()))
+  }
+
+  private remember(key: string, entry: Held): void {
     const made = this.load()
+    if (made[key]?.path !== entry.path) this.drop(made[key])
     delete made[key]
-    made[key] = path
+    made[key] = entry
     const keys = Object.keys(made)
-    for (const old of keys.slice(0, Math.max(0, keys.length - KEEP))) delete made[old]
-    writeAtomic(this.index, JSON.stringify(made))
+    for (const old of keys.slice(0, Math.max(0, keys.length - KEEP))) {
+      /* Downloaded or in the gallery, it has its own copy; either way the held one goes. */
+      this.drop(made[old])
+      delete made[old]
+    }
+    this.save()
+  }
+
+  /** What this card's picture is, for main/index.ts to download or keep. */
+  entry(key: string): Held | null {
+    return KEY.test(key) ? (this.load()[key] ?? null) : null
+  }
+
+  /** Download or Add to gallery done: remembered, so the card says so when the chat is reopened. */
+  mark(key: string, patch: Pick<Held, 'downloaded' | 'gallery'>): void {
+    const e = this.entry(key)
+    if (!e) return
+    Object.assign(e, patch)
+    this.save()
   }
 
   /** The picture this card already made, if it is still there. */
   shown(key: string): ImageResult | null {
-    if (!KEY.test(key)) return null
-    const path = this.load()[key]
-    if (!path) return null
+    const e = this.entry(key)
+    if (!e) return null
+    const { path } = e
     if (!existsSync(path)) return { ok: false, path, error: 'This picture was moved or deleted.' }
-    return { ok: true, path, src: `data:image/jpeg;base64,${readFileSync(path).toString('base64')}` }
+    return {
+      ok: true,
+      path,
+      src: `data:image/jpeg;base64,${readFileSync(path).toString('base64')}`,
+      model: e.model,
+      downloaded: e.downloaded && existsSync(e.downloaded) ? e.downloaded : undefined
+    }
   }
 
   /**
@@ -119,7 +178,7 @@ export class ImageMaker {
       mkdirSync(dir, { recursive: true })
       const path = join(dir, imageFileName(prompt, new Date()))
       writeFileSync(path, Buffer.from(got.base64, 'base64'))
-      this.remember(key, path)
+      this.remember(key, { path, prompt, model: model.label })
       this.log(`image ${model.id}: made in ${ms}ms -> ${path}`)
       return { ok: true, path, src: `data:image/jpeg;base64,${got.base64}`, model: model.label, ms }
     }

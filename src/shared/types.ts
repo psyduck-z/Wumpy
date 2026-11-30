@@ -1121,6 +1121,10 @@ export const IPC = {
   imageMake: 'image:make',
   imageShown: 'image:shown',
   imageUse: 'image:use',
+  /** The Images tab: what is kept, one picture full size, and what to do with it (main/gallery.ts). */
+  galleryList: 'gallery:list',
+  galleryFull: 'gallery:full',
+  galleryUse: 'gallery:use',
   /**
    * A line from a listening session, straight into wumpy.log.
    *

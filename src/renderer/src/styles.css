@@ -3985,3 +3985,81 @@ input.field {
   font-size: 11.5px;
   color: rgb(var(--muted));
 }
+
+/* The card's Download / Add to gallery row, and what is done already. */
+.image-keep {
+  padding-bottom: 0;
+}
+.btn.is-done {
+  color: rgb(var(--muted));
+}
+
+/* ------------------------------------------------------------- the Images tab */
+
+.gallery-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.gallery-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid rgb(var(--border));
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgb(var(--code-bg));
+  cursor: pointer;
+}
+.gallery-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.15s ease;
+}
+.gallery-thumb:hover img,
+.gallery-thumb:focus-visible img {
+  transform: scale(1.04);
+}
+.gallery-thumb:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gallery-thumb img { transition: none; }
+}
+.gallery-view {
+  gap: 10px;
+}
+.gallery-big {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid rgb(var(--border));
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgb(var(--code-bg));
+  cursor: zoom-in;
+}
+.gallery-big img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.gallery-prompt {
+  margin: 0;
+  font-style: italic;
+}
+.gallery-view .set-sub,
+.gallery-said {
+  margin: 0;
+}
+.tab-actions .spacer,
+.image-actions .spacer {
+  flex: 1;
+}

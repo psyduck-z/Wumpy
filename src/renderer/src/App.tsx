@@ -146,6 +146,8 @@ import { DOCK_CYCLE, Header } from './components/Header'
 import { Tabs, type Tab } from './components/Tabs'
 import { SettingsTab } from './components/SettingsTab'
 import { SkillsTab } from './components/SkillsTab'
+import { ImagesTab } from './components/ImagesTab'
+import { OPEN_IMAGES } from './components/ImageCard'
 import { APP_WINDOW } from './appwindow'
 import { clampRounds } from '@shared/reflect'
 import { useAgents } from './hooks/useAgents'
@@ -304,6 +306,12 @@ export default function App(): React.JSX.Element {
   const [settings, setSettings] = useState<WumpySettings | null>(null)
   /* Chat, Skills or Settings: see components/Tabs. */
   const [tab, setTab] = useState<Tab>('chat')
+  /* "✓ In gallery" on a picture's card goes to where it is kept. */
+  useEffect(() => {
+    const go = (): void => setTab('images')
+    window.addEventListener(OPEN_IMAGES, go)
+    return () => window.removeEventListener(OPEN_IMAGES, go)
+  }, [])
   /* Every skill, for the Skills tab. */
   const [skillList, setSkillList] = useState<SkillSummary[]>([])
   /* Bumped when main says something about sync, so Settings shows it. */
@@ -3711,10 +3719,10 @@ function namedControls(shot: Attachment): string[] {
        * Unmodified apart from Shift in the F6 case: Ctrl+F6 and Alt+F6 mean
        * other things in other apps and nothing here, so they are left alone.
        */
-      /* Ctrl+1, 2, 3: the tabs. Ctrl+, is Settings, as in most apps. */
-      if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === ',')) {
+      /* Ctrl+1 to 4: the tabs. Ctrl+, is Settings, as in most apps. */
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4' || e.key === ',')) {
         e.preventDefault()
-        setTab(e.key === '1' ? 'chat' : e.key === '2' ? 'skills' : 'settings')
+        setTab(e.key === '1' ? 'chat' : e.key === '2' ? 'skills' : e.key === '3' ? 'images' : 'settings')
         return
       }
       if ((e.key === 'Tab' && e.ctrlKey && !e.altKey) || (e.key === 'F6' && !e.ctrlKey && !e.altKey)) {
@@ -4366,6 +4374,16 @@ function namedControls(shot: Attachment): string[] {
               setPrefill('/skills new ')
             }}
             onFolder={() => void window.wumpy.skills.folder(true)}
+          />
+        </div>
+      )}
+      {tab === 'images' && (
+        <div className="scroll tab-scroll">
+          <ImagesTab
+            onChat={() => {
+              setTab('chat')
+              setPrefill('/image ')
+            }}
           />
         </div>
       )}

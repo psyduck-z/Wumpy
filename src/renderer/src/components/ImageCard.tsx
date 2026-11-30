@@ -10,14 +10,21 @@ import { KindMark } from './KindMark'
  * or `/image <words>` typed.
  *
  * It makes itself. They asked for a picture, nothing on the machine changes
- * but a new file in Pictures/Wumpy, and a "Make" button after "draw me a
- * fox" is one more thing to press for what they already said.
+ * (it waits in Wumpy's own data), and a "Make" button after "draw me a fox"
+ * is one more thing to press for what they already said.
+ *
+ * What happens to it then is theirs: "i can choose to download or put into
+ * gallery or both". Download copies it into Downloads; Add to gallery keeps
+ * a copy in the Images tab; Both does both.
  *
  * Except in a chat reopened later: a card that never got its picture then
  * waits for a click, so going back through old chats does not spend a
  * request on each of them.
  */
 const FRESH_MS = 10 * 60_000
+
+/** "✓ In gallery" pressed: App switches to the Images tab. */
+export const OPEN_IMAGES = 'wumpy:open-images'
 
 /** Short and stable, so the same words in the same message are the same picture. */
 function hashOf(text: string): string {
@@ -68,9 +75,16 @@ export function ImageCard({
     })()
   }, [complete, prompt, key])
 
-  const use = async (how: 'open' | 'folder' | 'copy'): Promise<void> => {
-    const r = await window.wumpy.image.use(key, how)
+  const use = async (how: 'open' | 'folder' | 'copy' | 'download' | 'gallery'): Promise<boolean> => {
+    const r = await window.wumpy.image.use(key, how).catch((err) => ({ ok: false, message: String(err), path: undefined }))
     setSaid(r.message)
+    if (!r.ok) return false
+    if (how === 'download') setResult((prev) => (prev ? { ...prev, downloaded: r.path } : prev))
+    if (how === 'gallery') setResult((prev) => (prev ? { ...prev, inGallery: true } : prev))
+    return true
+  }
+  const both = async (): Promise<void> => {
+    if ((await use('download')) && (await use('gallery'))) setSaid('Downloaded, and in the gallery.')
   }
 
   const cardRef = useRef<HTMLDivElement>(null)
@@ -112,12 +126,34 @@ export function ImageCard({
           <button type="button" className="image-shot" title="Open it" onClick={() => void use('open')}>
             <img src={result.src} alt={prompt} />
           </button>
+          <div className="image-actions image-keep">
+            {result.downloaded ? (
+              <button type="button" className="btn is-done" title="Show it in Downloads" onClick={() => void use('folder')}>
+                ✓ Downloaded
+              </button>
+            ) : (
+              <button type="button" className="btn btn-accent" title="Save a copy in Downloads" onClick={() => void use('download')}>
+                Download
+              </button>
+            )}
+            {result.inGallery ? (
+              <button type="button" className="btn is-done" title="Open the Images tab" onClick={() => window.dispatchEvent(new CustomEvent(OPEN_IMAGES))}>
+                ✓ In gallery
+              </button>
+            ) : (
+              <button type="button" className="btn btn-accent" title="Keep it in the Images tab" onClick={() => void use('gallery')}>
+                Add to gallery
+              </button>
+            )}
+            {!result.downloaded && !result.inGallery && (
+              <button type="button" className="btn" title="Download it and keep it in the gallery" onClick={() => void both()}>
+                Both
+              </button>
+            )}
+          </div>
           <div className="image-actions">
             <button type="button" className="btn" onClick={() => void use('open')}>
               Open
-            </button>
-            <button type="button" className="btn" onClick={() => void use('folder')}>
-              Show in folder
             </button>
             <button type="button" className="btn" onClick={() => void use('copy')}>
               Copy
@@ -125,7 +161,7 @@ export function ImageCard({
             <button type="button" className="btn" onClick={() => void make(true)}>
               Another
             </button>
-            <span className="image-file" title={result.path}>
+            <span className="image-file" title={result.downloaded ?? file}>
               {said || file}
             </span>
           </div>

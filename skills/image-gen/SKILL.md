@@ -9,7 +9,7 @@ aliases: image generation, picture maker
 
 Make this picture: $ARGUMENTS
 
-Wumpy draws whatever is in a ```wumpy-image block of ONE line, with FLUX through their NVIDIA key, and saves it as `~/Pictures/Wumpy/<first words> <date> <time>.jpg` (Windows: `[Environment]::GetFolderPath('MyPictures')\Wumpy`), in about five seconds. One block per reply unless they ask for several: each is a request against NVIDIA's per-minute limit.
+Wumpy draws whatever is in a ```wumpy-image block of ONE line, with FLUX through their NVIDIA key, in about five seconds, as a card under your reply with **Download** (into Downloads), **Add to gallery** (the Images tab) and **Both** - theirs to press, not yours. Until then it is only in `~/.config/wumpy/images/` (Windows: `$env:APPDATA\wumpy\images`). One block per reply unless they ask for several: each counts against NVIDIA's per-minute limit.
 
 The SHAPE comes from the words in the line, so put the right one in:
 - `wallpaper`, `desktop background`, `banner`, `header`, `thumbnail`, `cinematic`: wide, 1344x768.
@@ -44,10 +44,10 @@ Write a NEW block: the previous line word for word, with only the asked-for part
 
 ## After
 
-- They ask what is wrong with it or whether it came out right: find it with `ls -t ~/Pictures/Wumpy/*.jpg | head -1`, then look at that file with wumpy-look before answering. You have not seen it until you do.
-- Wallpaper on Omarchy: `omarchy theme bg set "$(ls -t ~/Pictures/Wumpy/*.jpg | head -1)"`
+- They ask what is wrong with it or whether it came out right: find it with `ls -t ~/.config/wumpy/images/*.jpg | head -1`, then look at that file with wumpy-look before answering. You have not seen it until you do.
+- Wallpaper on Omarchy: `omarchy theme bg set "$(ls -t ~/.config/wumpy/images/*.jpg | head -1)"`
 - Wallpaper on Windows (PowerShell):
-  `$p = Get-ChildItem "$([Environment]::GetFolderPath('MyPictures'))\Wumpy\*.jpg" | Sort-Object LastWriteTime | Select-Object -Last 1; Add-Type 'using System.Runtime.InteropServices; public class W { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }'; [W]::SystemParametersInfo(20, 0, $p.FullName, 3)`
+  `$p = Get-ChildItem "$env:APPDATA\wumpy\images\*.jpg" | Sort-Object LastWriteTime | Select-Object -Last 1; Add-Type 'using System.Runtime.InteropServices; public class W { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }'; [W]::SystemParametersInfo(20, 0, $p.FullName, 3)`
 
 ## When it fails
 

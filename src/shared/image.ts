@@ -146,4 +146,37 @@ export interface ImageResult {
   model?: string
   ms?: number
   error?: string
+  /** Where Download put a copy, once it has. */
+  downloaded?: string
+  /** Kept in the Images tab's gallery. */
+  inGallery?: boolean
+}
+
+/**
+ * A picture kept in the gallery (main/gallery.ts). The gallery holds its own
+ * copy, so a picture kept there stays when the chat, the card's holding copy
+ * or the downloaded file goes.
+ */
+export interface GalleryItem {
+  id: string
+  prompt: string
+  model?: string
+  addedAt: number
+  /** The file name it downloads as. */
+  name: string
+  /** A small data:image/jpeg for the grid; the full one is asked for when opened. */
+  thumb: string
+}
+
+/** "fox.jpg" taken -> "fox (2).jpg": a download never writes over a file already there. */
+export function freeName(name: string, taken: (n: string) => boolean): string {
+  if (!taken(name)) return name
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const ext = dot > 0 ? name.slice(dot) : ''
+  for (let i = 2; i < 1000; i++) {
+    const next = `${stem} (${i})${ext}`
+    if (!taken(next)) return next
+  }
+  return `${stem} ${Date.now()}${ext}`
 }

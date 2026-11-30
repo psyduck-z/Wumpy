@@ -125,8 +125,9 @@ import { readPlan } from '@shared/steps'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
 import { readBuild, type Build } from '@shared/build'
-import { IMAGE_MODELS, readImageReply } from '@shared/image'
+import { IMAGE_MODELS, readImageReply, type ImageResult } from '@shared/image'
 import { ImageMaker } from './images'
+import { Gallery, downloadTo } from './gallery'
 import {
   PROVIDERS,
   eyeReady,
@@ -2408,43 +2409,90 @@ function registerIpc(): void {
     return { ...result, problems: plan.problems, after }
   })
 
-  /* Pictures: made through the NVIDIA key, kept in Pictures/Wumpy. The
-     panel names a card, never a path, so it cannot open or copy anything
-     but a picture Wumpy made. */
+  /* Pictures: made through the NVIDIA key and held in Wumpy's data until
+     the card's Download or Add to gallery copies them out. The panel names
+     a card or a gallery id, never a path, so it cannot open, copy or delete
+     anything but a picture Wumpy made. */
   const images = new ImageMaker(
     (model) => cloud.speechKey(model),
-    () => join(app.getPath('pictures'), 'Wumpy'),
+    () => join(app.getPath('userData'), 'images'),
     app.getPath('userData'),
     (line) => console.log(`[wumpy] ${line}`)
   )
-  ipcMain.handle(IPC.imageMake, async (_e, req: { prompt?: unknown; key?: unknown; again?: unknown }) => {
-    const result = await images.make(String(req?.prompt ?? ''), String(req?.key ?? ''), req?.again === true)
-    /* A picture is a file it wrote, and the log says where. */
-    if (result.ok && result.ms !== undefined && result.path) journal.add('write', result.path)
-    return result
-  })
-  ipcMain.handle(IPC.imageShown, (_e, key: unknown) => images.shown(String(key ?? '')))
-  ipcMain.handle(IPC.imageUse, async (_e, req: { key?: unknown; how?: unknown }) => {
-    const shown = images.shown(String(req?.key ?? ''))
-    if (!shown?.ok || !shown.path) return { ok: false, message: shown?.error ?? 'There is no picture to use.' }
-    if (req?.how === 'open') {
-      const why = await shell.openPath(shown.path)
-      return why ? { ok: false, message: why } : { ok: true, message: '' }
+  const gallery = new Gallery(app.getPath('userData'))
+  const pictureCard = (key: string): ImageResult | null => {
+    const shown = images.shown(key)
+    return shown?.ok ? { ...shown, inGallery: gallery.has(images.entry(key)?.gallery) } : shown
+  }
+  /* As PNG: what every app pastes. The clipboard is the async one now. */
+  const copyPicture = async (path: string): Promise<{ ok: boolean; message: string }> => {
+    const png = nativeImage.createFromPath(path).toPNG()
+    try {
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+    } catch (err) {
+      return { ok: false, message: `It could not be copied (${String(err).slice(0, 80)}).` }
     }
+    return { ok: true, message: 'Copied.' }
+  }
+  const openPicture = async (path: string): Promise<{ ok: boolean; message: string }> => {
+    const why = await shell.openPath(path)
+    return why ? { ok: false, message: why } : { ok: true, message: '' }
+  }
+  const download = (from: string, name: string): { ok: boolean; message: string; path?: string } => {
+    try {
+      const to = downloadTo(from, app.getPath('downloads'), name)
+      /* A picture downloaded is a file it wrote, and the log says where. */
+      journal.add('write', to)
+      return { ok: true, message: `In Downloads: ${basename(to)}`, path: to }
+    } catch (err) {
+      return { ok: false, message: `It could not be saved (${String(err).slice(0, 80)}).` }
+    }
+  }
+  ipcMain.handle(IPC.imageMake, async (_e, req: { prompt?: unknown; key?: unknown; again?: unknown }) => {
+    const key = String(req?.key ?? '')
+    const result = await images.make(String(req?.prompt ?? ''), key, req?.again === true)
+    return result.ok && result.ms === undefined ? (pictureCard(key) ?? result) : result
+  })
+  ipcMain.handle(IPC.imageShown, (_e, key: unknown) => pictureCard(String(key ?? '')))
+  ipcMain.handle(IPC.imageUse, async (_e, req: { key?: unknown; how?: unknown }) => {
+    const key = String(req?.key ?? '')
+    const shown = images.shown(key)
+    const entry = images.entry(key)
+    if (!shown?.ok || !shown.path || !entry) return { ok: false, message: shown?.error ?? 'There is no picture to use.' }
+    if (req?.how === 'open') return openPicture(shown.path)
     if (req?.how === 'folder') {
-      shell.showItemInFolder(shown.path)
+      shell.showItemInFolder(shown.downloaded ?? shown.path)
       return { ok: true, message: '' }
     }
-    if (req?.how === 'copy') {
-      /* As PNG: what every app pastes. The clipboard is the async one now. */
-      const png = nativeImage.createFromPath(shown.path).toPNG()
-      try {
-        await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
-      } catch (err) {
-        return { ok: false, message: `It could not be copied (${String(err).slice(0, 80)}).` }
-      }
-      return { ok: true, message: 'Copied.' }
+    if (req?.how === 'copy') return copyPicture(shown.path)
+    if (req?.how === 'download') {
+      if (shown.downloaded) return { ok: true, message: `In Downloads: ${basename(shown.downloaded)}`, path: shown.downloaded }
+      const r = download(shown.path, basename(shown.path))
+      if (r.path) images.mark(key, { downloaded: r.path })
+      return r
     }
+    if (req?.how === 'gallery') {
+      if (gallery.has(entry.gallery)) return { ok: true, message: 'In the gallery.' }
+      try {
+        const id = gallery.add(shown.path, entry.prompt ?? '', entry.model, basename(shown.path))
+        images.mark(key, { gallery: id })
+      } catch (err) {
+        return { ok: false, message: `It could not be kept (${String(err).slice(0, 80)}).` }
+      }
+      return { ok: true, message: 'In the gallery.' }
+    }
+    return { ok: false, message: 'Not something a picture can do.' }
+  })
+  ipcMain.handle(IPC.galleryList, () => gallery.list())
+  ipcMain.handle(IPC.galleryFull, (_e, id: unknown) => gallery.full(String(id ?? '')))
+  ipcMain.handle(IPC.galleryUse, async (_e, req: { id?: unknown; how?: unknown }) => {
+    const id = String(req?.id ?? '')
+    const kept = gallery.get(id)
+    if (!kept) return { ok: false, message: 'That picture is not in the gallery any more.' }
+    if (req?.how === 'download') return download(kept.path, kept.name)
+    if (req?.how === 'open') return openPicture(kept.path)
+    if (req?.how === 'copy') return copyPicture(kept.path)
+    if (req?.how === 'remove') return gallery.remove(id) ? { ok: true, message: 'Deleted.' } : { ok: false, message: 'It was already gone.' }
     return { ok: false, message: 'Not something a picture can do.' }
   })
 
@@ -3560,11 +3608,12 @@ app.on('second-instance', (_event, argv) => {
      for checking a change to how it looks. `--snapshot-type=/skills` types
      that into the composer first; `--snapshot-find=How often` then scrolls
      the first element reading exactly that into view; `--snapshot-wait=15000`
-     waits that long after typing, for a reply or a picture. Saved as panel.png
-     in the user data folder. */
+     waits that long after typing, for a reply or a picture;
+     `--snapshot-click=Both|Images` then presses the last button reading each
+     of those, in turn (`@words` for one whose title starts so). Saved as panel.png in the user data folder. */
   if (argv.some((a) => a === '--panel-snapshot')) {
     const arg = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
-    void panelSnapshot(arg('snapshot-type'), arg('snapshot-find'), Number(arg('snapshot-wait')) || 2500)
+    void panelSnapshot(arg('snapshot-type'), arg('snapshot-find'), Number(arg('snapshot-wait')) || 2500, arg('snapshot-click'))
     return
   }
   if (argv.includes('--verify-check')) {
@@ -4845,7 +4894,7 @@ async function verifyCheck(): Promise<void> {
   console.log(`[wumpy] verify check: after the output -> ${named ? 'names the check' : 'NO RECEIPT'}: ${JSON.stringify(answer.slice(0, 300))}`)
 }
 
-async function panelSnapshot(typed?: string, find?: string, waitMs = 2500): Promise<void> {
+async function panelSnapshot(typed?: string, find?: string, waitMs = 2500, clicks?: string): Promise<void> {
   const win = panel.liveWindow()
   if (!win) return
   if (typed) {
@@ -4856,6 +4905,15 @@ async function panelSnapshot(typed?: string, find?: string, waitMs = 2500): Prom
         ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true })()`
     )
     await new Promise((r) => setTimeout(r, Math.min(waitMs, 120_000)))
+  }
+  for (const label of (clicks ?? '').split('|').filter(Boolean)) {
+    const hit = await win.webContents.executeJavaScript(
+      `(() => { const want = ${JSON.stringify(label)};
+        const b = [...document.querySelectorAll('button')].filter((e) => want.startsWith('@') ? (e.title || '').startsWith(want.slice(1)) : e.textContent.trim() === want).pop();
+        if (b) b.click(); return !!b })()`
+    )
+    console.log(`[wumpy] panel snapshot: ${hit ? 'pressed' : 'no button'} "${label}"`)
+    await new Promise((r) => setTimeout(r, 1200))
   }
   if (find) {
     await win.webContents.executeJavaScript(
