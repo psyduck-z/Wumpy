@@ -4656,7 +4656,7 @@ function Empty({
     return (
       <div className="empty empty-incognito">
         <span className="empty-mask" aria-hidden="true">
-          <MaskGlyph size={44} />
+          <MaskGlyph size={46} />
         </span>
         {!compact && <h1>Incognito chat</h1>}
         <p>

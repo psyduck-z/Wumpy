@@ -4142,12 +4142,33 @@ input.field {
 .empty-mask {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 12px;
-  border-radius: 16px;
-  border: 1px solid rgb(var(--outline));
-  color: rgb(var(--text));
+  width: 76px;
+  height: 76px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  color: #fff;
+  background: radial-gradient(circle at 50% 40%, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.02) 70%);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  box-shadow:
+    0 0 0 6px rgb(255 255 255 / 0.03),
+    0 0 28px rgb(255 255 255 / 0.12);
+  animation: mask-in 0.35s ease-out;
+}
+.empty-mask svg {
+  filter: drop-shadow(0 0 6px rgb(255 255 255 / 0.35));
+}
+@keyframes mask-in {
+  from { opacity: 0; transform: scale(0.85) rotate(-6deg); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty-mask { animation: none; }
+}
+/* The header's mask while incognito: lit, so it is plain what is on. */
+.panel.is-incognito .header-actions button.is-on {
+  color: #000;
+  background: #fff;
+  box-shadow: 0 0 10px rgb(255 255 255 / 0.35);
 }
 .empty-incognito p {
   max-width: 34em;

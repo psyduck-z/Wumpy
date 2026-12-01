@@ -41,21 +41,19 @@ function DockGlyph({ dock }: { dock: Dock }): React.JSX.Element {
 }
 
 /**
- * The incognito mask: two eyes in a band, as a disguise is drawn. Used on the
- * header button and the empty incognito chat.
+ * The incognito mask: a domino mask, solid, with the eyes cut out of it so
+ * the panel shows through - which reads at 13px where an outline did not.
+ * Swept-up wings, a notch for the nose, and slanted eyes for a bit of
+ * mischief. Used on the header button and the empty incognito chat.
  */
 export function MaskGlyph({ size = 13 }: { size?: number }): React.JSX.Element {
   return (
-    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <path
-        d="M1.5 6.2c0-1 .8-1.6 1.8-1.4C5 5.1 6.4 5.6 8 5.6s3-.5 4.7-.8c1-.2 1.8.4 1.8 1.4 0 2.6-1.6 4.6-3.6 4.6-1.3 0-2.1-.9-2.9-.9s-1.6.9-2.9.9c-2 0-3.6-2-3.6-4.6z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
+        fillRule="evenodd"
+        fill="currentColor"
+        d="M1.2 7.6C4 5.9 8.2 6.2 12 8.3c3.8-2.1 8-2.4 10.8-.7.4 4.6-1.9 9.4-6 9.4-2.4 0-3.4-2.3-4.8-2.3s-2.4 2.3-4.8 2.3c-4.1 0-6.4-4.8-6-9.4zM4.4 11.1c1-1.6 3.7-1.9 5.4.2-1.3 1.6-4.1 1.6-5.4-.2zm15.2 0c-1-1.6-3.7-1.9-5.4.2 1.3 1.6 4.1 1.6 5.4-.2z"
       />
-      <ellipse cx="5" cy="7.6" rx="1.3" ry="0.9" fill="currentColor" />
-      <ellipse cx="11" cy="7.6" rx="1.3" ry="0.9" fill="currentColor" />
     </svg>
   )
 }
