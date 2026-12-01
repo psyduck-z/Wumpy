@@ -110,7 +110,7 @@ export function ImageCard({
         )}
         <span className="spacer" />
         {!complete && <span className="cmd-status">still writing…</span>}
-        {state === 'making' && <span className="cmd-status">drawing… about 5 seconds</span>}
+        {state === 'making' && <span className="cmd-status">drawing and checking… a few seconds</span>}
         {complete && state === 'idle' && prompt && (
           <button type="button" className="cmd-run" onClick={() => void make(false)}>
             Make it
@@ -126,6 +126,15 @@ export function ImageCard({
           <button type="button" className="image-shot" title="Open it" onClick={() => void use('open')}>
             <img src={result.src} alt={prompt} />
           </button>
+          {result.review && (
+            <p className={`image-review is-${result.review.verdict}`}>
+              {result.review.verdict === 'ok'
+                ? '✓ Checked: it shows what was asked for'
+                : result.review.verdict === 'redrawn'
+                  ? `✓ Drawn again and checked. The first was off: ${lower(result.review.note)}`
+                  : `Not quite: ${lower(result.review.note)}. Try Another, or change the words.`}
+            </p>
+          )}
           <div className="image-actions image-keep">
             {result.downloaded ? (
               <button type="button" className="btn is-done" title="Show it in Downloads" onClick={() => void use('folder')}>
@@ -178,4 +187,9 @@ export function ImageCard({
       )}
     </div>
   )
+}
+
+/** "Has a barn in the background" -> "has a barn in the background", for the middle of a sentence. */
+function lower(note: string): string {
+  return note ? note.charAt(0).toLowerCase() + note.slice(1) : 'was not what was asked for'
 }

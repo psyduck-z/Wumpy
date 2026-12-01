@@ -80,6 +80,8 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   reflect: false,
   reflectRounds: 3,
   reflectModel: '',
+  // See WumpySettings.imageReflect.
+  imageReflect: true,
 
   // Off: the saving is large and measured, the shorter wording is not. The
   // full text is what is known to work on this model. See WumpySettings.

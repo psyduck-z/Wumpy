@@ -126,7 +126,7 @@ import { readPlan } from '@shared/steps'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
 import { readBuild, type Build } from '@shared/build'
-import { IMAGE_MODELS, readImageReply, type ImageResult } from '@shared/image'
+import { IMAGE_MODELS, pictureCheckPrompt, readImageReply, readPictureCheck, type ImageResult } from '@shared/image'
 import { ImageMaker } from './images'
 import { Gallery, downloadTo } from './gallery'
 import {
@@ -2446,6 +2446,38 @@ function registerIpc(): void {
     app.getPath('userData'),
     (line) => console.log(`[wumpy] ${line}`)
   )
+  /*
+   * "also add self reflect for image creation": each picture is looked at by
+   * a model that can see - the one in use when it can, else the eye it
+   * borrows - beside what it was asked for, on the other key. Settings →
+   * Style → Check each picture turns it off. See ImageMaker.reflect.
+   */
+  images.checker = async (path, prompt) => {
+    if (settings.get('imageReflect') === false) return null
+    const active = activeModel()
+    const eye = seesMedia(active) && cloud.ready(active).ok ? active : (readyEye()?.id ?? agentSeer(active))
+    if (!eye) return null
+    /* Half size: plenty to see a barn by, and a quarter of the bytes. */
+    const img = nativeImage.createFromPath(path)
+    if (img.isEmpty()) return null
+    const small = img.getSize().width > 640 ? img.resize({ width: 640, quality: 'good' }) : img
+    const jpeg = small.toJPEG(80)
+    const started = Date.now()
+    const text = await cloud.complete(
+      eye,
+      [
+        {
+          role: 'user',
+          content: pictureCheckPrompt(prompt),
+          images: [{ kind: 'image' as const, dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, width: 0, height: 0, bytes: jpeg.length }]
+        }
+      ],
+      { numPredict: 160, pictures: true, otherKey: true }
+    )
+    const look = text ? readPictureCheck(text) : null
+    console.log(`[wumpy] picture check by ${eye} in ${Date.now() - started}ms: ${look ? (look.ok ? 'ok' : `wrong - ${look.wrong}`) : 'no answer'}`)
+    return look
+  }
   const gallery = new Gallery(app.getPath('userData'), () => panel?.send(IPC.galleryChanged, null))
   theGallery = gallery
   const pictureCard = (key: string): ImageResult | null => {

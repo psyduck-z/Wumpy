@@ -520,6 +520,9 @@ export function SettingsTab({
           onSave={(imageStyle) => void onPatch({ imageStyle })}
           choices={IMAGE_STYLES}
         />
+        <Row what="Check each picture" sub="a model that can see compares it with what was asked, and draws it once more if it is off - about a second more">
+          <Toggle on={settings.imageReflect ?? true} label="Check each picture" onChange={toggle('imageReflect')} />
+        </Row>
       </section>
 
       {/* "memory ... a markdown file that Claude reads": Wumpy's, to read and change. */}

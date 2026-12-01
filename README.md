@@ -1015,7 +1015,7 @@ or Enter to accept.
 | `/resume` | Pick up a previous chat (`Ctrl+R`) |
 | `/chats`, `/history` | Browse saved chats |
 | `/delete` | Delete this chat (`/delete pick` for the list) |
-| `/image`, `/draw <what it shows>` | Make a picture: FLUX 3 klein through your NVIDIA key, about five seconds. Or just ask ("draw me a fox in the snow"). A wallpaper or banner comes out wide, a poster or phone wallpaper tall. The card has Download (into Downloads), Add to gallery (the Images tab), Both, Open, Copy and Another |
+| `/image`, `/draw <what it shows>` | Make a picture: FLUX 3 klein through your NVIDIA key, about five seconds. Or just ask ("draw me a fox in the snow"). A wallpaper or banner comes out wide, a poster or phone wallpaper tall. The card has Download (into Downloads), Add to gallery (the Images tab), Both, Open, Copy and Another. Each picture is checked: a model that can see compares it with what was asked for and draws it once more if it is off ("the first was off: a barn was added"); Settings → Style → Check each picture |
 | `/rename`, `/title <text>` | Retitle this chat |
 | `/tier`, `/level` | Switch thinking level, keeping context |
 | `/model [name]` | Pick the model; a rough name ("nemotron super") is matched |

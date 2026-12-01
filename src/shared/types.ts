@@ -664,6 +664,12 @@ export interface WumpySettings {
   /** The mentor's model; empty means the same model as the worker. */
   reflectModel: string
   /**
+   * Self-reflection for pictures: each one is looked at beside its prompt
+   * and drawn once more if it is not what was asked for (main/images.ts
+   * reflect). On: a look is about a second, on the other key.
+   */
+  imageReflect: boolean
+  /**
    * Send the short form of the instructions.
    *
    * The preamble is the largest single cost of every turn, and most of what

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { writeAtomic } from './atomic'
-import { IMAGE_MODELS, imageFileName, readImageReply, readPrompt, shapeOf, type ImageResult } from '@shared/image'
+import { IMAGE_MODELS, imageFileName, readImageReply, readPrompt, shapeOf, type ImageResult, type PictureReview } from '@shared/image'
 
 /**
  * Making a picture and holding it (@shared/image for the why).
@@ -32,7 +32,12 @@ export interface Held {
   downloaded?: string
   /** Its id in the gallery. */
   gallery?: string
+  /** What looking at it found (@shared/image PictureReview). */
+  review?: PictureReview
 }
+
+/** Looks at a picture beside its prompt; null when nothing could look. */
+export type PictureChecker = (path: string, prompt: string) => Promise<{ ok: true } | { ok: false; wrong: string; prompt: string } | null>
 
 export class ImageMaker {
   private readonly index: string
@@ -115,7 +120,8 @@ export class ImageMaker {
       path,
       src: `data:image/jpeg;base64,${readFileSync(path).toString('base64')}`,
       model: e.model,
-      downloaded: e.downloaded && existsSync(e.downloaded) ? e.downloaded : undefined
+      downloaded: e.downloaded && existsSync(e.downloaded) ? e.downloaded : undefined,
+      review: e.review
     }
   }
 
@@ -133,9 +139,41 @@ export class ImageMaker {
     }
     const running = this.running.get(key)
     if (running) return running
-    const job = this.draw(prompt, key).finally(() => this.running.delete(key))
+    const job = this.draw(prompt, key)
+      .then((first) => this.reflect(first, prompt, key))
+      .finally(() => this.running.delete(key))
     this.running.set(key, job)
     return job
+  }
+
+  /** Self-reflection's checker, set by main/index.ts; none means pictures are not checked. */
+  checker: PictureChecker | null = null
+
+  /**
+   * Looks at what was drawn, and draws it once more if it is not what was
+   * asked for (see PictureReview). One redraw, not a loop: each is five
+   * seconds and a request, and a second miss is said rather than chased.
+   */
+  private async reflect(first: ImageResult, prompt: string, key: string): Promise<ImageResult> {
+    if (!first.ok || !first.path || !this.checker) return first
+    const said = (review: PictureReview, r: ImageResult): ImageResult => {
+      const e = this.entry(key)
+      if (e) {
+        e.review = review
+        this.save()
+      }
+      return { ...r, review }
+    }
+    const look = await this.checker(first.path, prompt).catch(() => null)
+    if (!look) return first
+    if (look.ok) return said({ verdict: 'ok', note: '' }, first)
+    this.log(`image check: ${look.wrong}; drawing it again`)
+    const second = await this.draw(readPrompt(look.prompt) || prompt, key)
+    if (!second.ok || !second.path) return said({ verdict: 'off', note: look.wrong }, first)
+    const again = await this.checker(second.path, prompt).catch(() => null)
+    const ms = (first.ms ?? 0) + (second.ms ?? 0)
+    if (again && !again.ok) return said({ verdict: 'off', note: again.wrong }, { ...second, ms })
+    return said({ verdict: 'redrawn', note: look.wrong }, { ...second, ms })
   }
 
   private async draw(prompt: string, key: string): Promise<ImageResult> {

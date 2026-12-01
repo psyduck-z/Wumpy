@@ -157,6 +157,56 @@ export interface ImageResult {
   downloaded?: string
   /** Kept in the Images tab's gallery. */
   inGallery?: boolean
+  /** What looking at it afterwards found: see PictureReview. */
+  review?: PictureReview
+}
+
+/**
+ * Self-reflection for pictures ("also add self reflect for image creation"):
+ * once one is drawn, a model that can see looks at it beside what it was
+ * asked for. Right, and the card says it was checked. Wrong - a barn nobody
+ * asked for, three pigs for one - and it is drawn once more from a prompt
+ * the checker wrote to get it right, and that one is looked at too.
+ *
+ *   ok       the first picture was right
+ *   redrawn  the first was not (`note` says why); this is the second, and it was right
+ *   off      still not right after the redraw, or no redraw could be made (`note`)
+ */
+export interface PictureReview {
+  verdict: 'ok' | 'redrawn' | 'off'
+  note: string
+}
+
+/** What the checker is asked, about a picture drawn from `prompt`. */
+export function pictureCheckPrompt(prompt: string): string {
+  return [
+    'You check a picture an image model drew against what it was asked for.',
+    `Asked for: "${prompt.replace(/\s+/g, ' ').slice(0, 600)}"`,
+    '',
+    'Is everything asked for there - the right things, how many, colours, style, background -',
+    'and NOTHING added that was not asked for: extra objects, scenery, sky, ground, text, a frame?',
+    'Small differences in pose or shade are fine. Judge what is visible, not what might be meant.',
+    '',
+    'Answer on the first line with exactly OK, or WRONG: <what is wrong, under 15 words>.',
+    'If WRONG, a second line: PROMPT: <one line for the image model that gets it right - only what',
+    'was asked for, said plainly; "plain white background" when no background was asked for>.'
+  ].join(String.fromCharCode(10))
+}
+
+/** The checker's answer; null when it did not say either. */
+export function readPictureCheck(text: string): { ok: true } | { ok: false; wrong: string; prompt: string } | null {
+  const lines = String(text ?? '')
+    .replace(/[*_`]/g, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const first = lines[0] ?? ''
+  if (/^ok\b[.!]?$/i.test(first) || /^ok\b[\s.,:-]/i.test(first)) return { ok: true }
+  const wrong = /^wrong\s*[:\-–]\s*(.+)$/i.exec(first)
+  if (!wrong) return null
+  const line = lines.find((l) => /^prompt\s*:/i.test(l))
+  const prompt = line ? line.replace(/^prompt\s*:\s*/i, '').replace(/^["“]|["”]$/g, '').trim().slice(0, 500) : ''
+  return { ok: false, wrong: wrong[1].replace(/[.\s]+$/, '').slice(0, 160), prompt }
 }
 
 /**

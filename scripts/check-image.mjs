@@ -122,5 +122,23 @@ check('deleting from the gallery asks first', /confirming \?/.test(readFileSync(
   check('Draw again puts its words back in Chat', /onDraw\(item\.prompt\)/.test(tab), true)
 }
 
+/* "also add self reflect for image creation" */
+check('the checker reads OK', I.readPictureCheck('OK'), { ok: true })
+check('and "OK." with more after it', I.readPictureCheck('OK. The pig is there on white.'), { ok: true })
+check('WRONG, with what and a better prompt', I.readPictureCheck('WRONG: a barn and grass were added\nPROMPT: a pig, plain white background'), { ok: false, wrong: 'a barn and grass were added', prompt: 'a pig, plain white background' })
+check('in bold, as some models write it', I.readPictureCheck('**WRONG** - three pigs, one was asked for\n**PROMPT:** "one pig, plain white background"'), { ok: false, wrong: 'three pigs, one was asked for', prompt: 'one pig, plain white background' })
+check('WRONG with no prompt keeps the original', I.readPictureCheck('WRONG: text in the corner'), { ok: false, wrong: 'text in the corner', prompt: '' })
+check('anything else is no answer, not a pass', I.readPictureCheck('The image shows a pig.'), null)
+check('"Okay so" is not OK', I.readPictureCheck('Okay so the picture shows'), null)
+check('the checker is asked about what was added, not just what is there', /NOTHING added that was not asked for/.test(I.pictureCheckPrompt('a pig')), true)
+check('and given the prompt', I.pictureCheckPrompt('a pig').includes('Asked for: "a pig"'), true)
+{
+  const im = readFileSync('src/main/images.ts', 'utf8')
+  check('a wrong picture is drawn once more, not in a loop', (im.match(/await this\.draw\(/g) ?? []).length === 1 && /const second = await this\.draw\(readPrompt\(look\.prompt\) \|\| prompt, key\)/.test(im), true)
+  check('and the redraw is checked against the ORIGINAL ask', /this\.checker\(second\.path, prompt\)/.test(im), true)
+  check('a checker that cannot answer leaves the picture as it is', /if \(!look\) return first/.test(im), true)
+  check('off in Settings means not checked', /if \(settings\.get\('imageReflect'\) === false\) return null/.test(main), true)
+}
+
 console.log(failed ? `\n${failed} image check(s) FAILED` : '\nall image checks pass')
 process.exit(failed ? 1 : 0)
