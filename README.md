@@ -1360,8 +1360,13 @@ panel sits and starting at login. Each row's tooltip names the command that
 does the same. The **Skills** tab (Ctrl+2) lists every skill: click one to put
 `/name ` in the box. The **Images** tab (Ctrl+3) is the gallery: every picture
 you pressed **Add to gallery** on, kept as Wumpy's own copy so it outlives the
-chat it came from; open one to download, copy or delete it. The chat stays as
-it was underneath all of them.
+chat it came from; open one to download, copy, delete it or **Draw again**
+(its words back in Chat as `/image ...`, to make another or change them), and
+← → to step through them. With more than six there is a search box. While
+**Share my gallery** is on (Settings → Sync, on by default) every picture in it
+is copied to your devices paired over Wi-Fi, so losing one device loses no
+pictures; deleting one deletes it on all of them. The chat stays as it was
+underneath all of them.
 
 Or tray → **Open settings file**, or edit `%APPDATA%\Wumpy\settings.json`. Model
 and toggle changes apply immediately; hotkey changes apply on restart.

@@ -4092,3 +4092,21 @@ input.field {
   border-color: rgb(var(--accent));
   color: rgb(var(--text));
 }
+/* "4 pictures" and the search box beside it. */
+.gallery-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gallery-head h2 {
+  flex: 1;
+}
+.gallery-find {
+  width: min(220px, 100%);
+}
+.gallery-count {
+  min-width: 4.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

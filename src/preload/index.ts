@@ -156,7 +156,9 @@ const api = {
     /** One picture full size, for the viewer. */
     full: (id: string): Promise<string | null> => ipcRenderer.invoke(IPC.galleryFull, id),
     use: (id: string, how: 'download' | 'open' | 'copy' | 'remove'): Promise<{ ok: boolean; message: string; path?: string }> =>
-      ipcRenderer.invoke(IPC.galleryUse, { id, how })
+      ipcRenderer.invoke(IPC.galleryUse, { id, how }),
+    /** Pictures came or went because of another device. */
+    onChanged: (cb: () => void) => on<null>(IPC.galleryChanged, () => cb())
   },
   search: {
     /** Runs an approved web search. */

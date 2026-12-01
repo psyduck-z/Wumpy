@@ -80,6 +80,34 @@ const builds = {
 }
 const updates = []
 const wants = []
+/* The gallery each keeps ("keep images safe"): in memory, as main/gallery.ts would. */
+function pictureStore() {
+  const kept = new Map()
+  const gone = []
+  return {
+    kept,
+    syncList: () => ({ ids: [...kept.keys()], gone: [...gone] }),
+    read: (id) => kept.get(id) ?? null,
+    take(id, facts, bytes) {
+      if (kept.has(id) || gone.includes(id)) return false
+      kept.set(id, { facts, bytes })
+      return true
+    },
+    forget(ids) {
+      let n = 0
+      for (const id of ids) {
+        if (kept.delete(id)) n++
+        if (!gone.includes(id)) gone.push(id)
+      }
+      return n
+    },
+    remove(id) {
+      kept.delete(id)
+      gone.push(id)
+    }
+  }
+}
+const galleries = {}
 function device(name, port, others, st) {
   const lan = new L.LanSync({
     dir: mkdtempSync(join(root, `${name}-`)),
@@ -93,7 +121,8 @@ function device(name, port, others, st) {
     targets: () => others.map((p) => ({ address: '127.0.0.1', port: p })),
     quick: true,
     build: () => builds[name] ?? null,
-    update: (from, want) => updates.push(`${name} asked by ${from}`) && wants.push(want?.commit ?? null)
+    update: (from, want) => updates.push(`${name} asked by ${from}`) && wants.push(want?.commit ?? null),
+    pictures: () => galleries[name] ?? null
   })
   return lan
 }
@@ -142,6 +171,41 @@ check('a deletion follows', await until(() => !sb.skills.has('recipe')), true)
 check('and nothing else was lost', [[...sa.skills.keys()].sort(), [...sb.skills.keys()].sort()], [['hangman', 'standup'], ['hangman', 'standup']])
 const now = await A.syncAll()
 check('/sync now: up to date', now.map((r) => r.message), ['up to date'])
+
+/* Pictures: "keep images safe". Big enough to go in several pieces. */
+{
+  galleries.desk = pictureStore()
+  galleries.laptop = pictureStore()
+  const big = Buffer.alloc(300 * 1024 + 17)
+  for (let i = 0; i < big.length; i++) big[i] = (i * 31 + 7) & 255
+  const pig = '0b5f8d1e-2c3a-4b6d-9e8f-102938475601'
+  const fox = '7c1d2e3f-4a5b-4c6d-8e9f-a0b1c2d3e4f5'
+  galleries.desk.kept.set(pig, { facts: { prompt: 'a pig, plain white background', model: 'flux', addedAt: 1764590000000, name: 'pig.jpg' }, bytes: big })
+  const first = await A.syncAll()
+  const got = galleries.laptop.kept.get(pig)
+  check('a kept picture reaches the other device', Boolean(got), true)
+  check('every byte of it, across pieces', got ? Buffer.compare(got.bytes, big) === 0 : false, true)
+  check('with what it was drawn from', got?.facts, { prompt: 'a pig, plain white background', model: 'flux', addedAt: 1764590000000, name: 'pig.jpg' })
+  check('and /sync now says so', first.map((r) => r.message), ['1 picture went'])
+  galleries.laptop.kept.set(fox, { facts: { prompt: 'a fox', addedAt: 1764590001000, name: '../../evil\u0000.sh' }, bytes: Buffer.from('fox') })
+  B.nudge()
+  check('one kept on the other comes back by itself', await until(() => galleries.desk.kept.has(fox)), true)
+  check('a name from the wire is made safe', galleries.desk.kept.get(fox)?.facts.name, 'picture.jpg')
+  galleries.laptop.remove(pig)
+  B.nudge()
+  check('a picture deleted on one is deleted on the other', await until(() => !galleries.desk.kept.has(pig)), true)
+  await A.syncAll()
+  check('and not brought back by the next sync', [galleries.desk.kept.has(pig), galleries.laptop.kept.has(pig)], [false, false])
+  check('the rest stays', [[...galleries.desk.kept.keys()], [...galleries.laptop.kept.keys()]], [[fox], [fox]])
+  /* With sharing it off on one, nothing moves (and the skills still sync). */
+  const off = galleries.laptop
+  galleries.laptop = undefined
+  galleries.desk.kept.set(pig.replace('0b', '1b'), { facts: { prompt: 'x', addedAt: 1, name: 'x.jpg' }, bytes: Buffer.from('x') })
+  const quiet = await A.syncAll()
+  check('sharing the gallery off on one: no pictures move', [quiet[0].ok, off.kept.size], [true, 1])
+  galleries.desk = undefined
+  check('readFacts: no facts, no picture', L.readFacts(null), null)
+}
 
 /* Versions: each tells the other its build as they sync. */
 check('each knows which build the other runs', [A.peers()[0].build?.commit, B.peers()[0].build?.commit], ['bbbbbbb', 'aaaaaaa'])

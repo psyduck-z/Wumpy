@@ -115,6 +115,8 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   shareVoice: true,
   // See WumpySettings.shareSettings. Wi-Fi paired devices only.
   shareSettings: true,
+  // See WumpySettings.shareGallery. Wi-Fi paired devices only.
+  shareGallery: true,
 
   // See WumpySettings.lanSync. On, and nothing runs until a device is paired.
   lanSync: true

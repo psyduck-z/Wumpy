@@ -766,6 +766,12 @@ export interface WumpySettings {
    */
   shareSettings: boolean
   /**
+   * Copy the Images tab's gallery to the devices paired over Wi-Fi, and
+   * take theirs: "keep images safe" - one device lost is not the pictures
+   * lost. A picture deleted on one is deleted on all. Wi-Fi only.
+   */
+  shareGallery: boolean
+  /**
    * Share skills with the devices paired over Wi-Fi (`/sync pair`,
    * main/lansync.ts). On, and inert until one is paired; `/sync off` stops it.
    */
@@ -1129,6 +1135,8 @@ export const IPC = {
   galleryList: 'gallery:list',
   galleryFull: 'gallery:full',
   galleryUse: 'gallery:use',
+  /** main -> panel: pictures came or went because of another device. */
+  galleryChanged: 'gallery:changed',
   /**
    * A line from a listening session, straight into wumpy.log.
    *

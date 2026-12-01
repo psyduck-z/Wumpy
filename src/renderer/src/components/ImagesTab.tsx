@@ -10,22 +10,37 @@ import type { GalleryItem } from '@shared/image'
  *
  * A grid of thumbnails; one clicked opens it large with what it was drawn
  * from, and Download, Copy, Open and Delete. Delete asks first, in place,
- * as unpairing a device does.
+ * as unpairing a device does. ← and → step through them; Draw again puts
+ * its words back in Chat as `/image ...`, to make another or change them
+ * ("...on a plain white background, but blue"). With more than a few, a
+ * search box finds one by what it was drawn from.
+ *
+ * Pictures that come from a paired device (Settings → Share my gallery)
+ * appear by themselves.
  */
-export function ImagesTab({ onChat }: { onChat(): void }): React.JSX.Element {
+export function ImagesTab({ onDraw }: { onDraw(prompt?: string): void }): React.JSX.Element {
   const [items, setItems] = useState<GalleryItem[] | null>(null)
   const [open, setOpen] = useState<{ item: GalleryItem; src: string | null } | null>(null)
   const [said, setSaid] = useState('')
   const [confirming, setConfirming] = useState(false)
+  const [find, setFind] = useState('')
   const back = useRef<HTMLButtonElement>(null)
 
   const refresh = useCallback(() => {
     void window.wumpy.gallery
       .list()
-      .then(setItems)
+      .then((list) => {
+        setItems(list)
+        /* Deleted on another device while it was open here. */
+        setOpen((o) => (o && !list.some((it) => it.id === o.item.id) ? null : o))
+      })
       .catch(() => setItems([]))
   }, [])
   useEffect(refresh, [refresh])
+  useEffect(() => window.wumpy.gallery.onChanged(refresh), [refresh])
+
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = (items ?? []).filter((it) => words.every((w) => it.prompt.toLowerCase().includes(w)))
 
   const view = (item: GalleryItem): void => {
     setOpen({ item, src: null })
@@ -49,6 +64,11 @@ export function ImagesTab({ onChat }: { onChat(): void }): React.JSX.Element {
 
   if (open) {
     const { item, src } = open
+    const at = shown.findIndex((it) => it.id === item.id)
+    const step = (by: number): void => {
+      const next = shown[at + by]
+      if (at >= 0 && next) view(next)
+    }
     return (
       <div
         className="tab-page gallery-view"
@@ -59,6 +79,9 @@ export function ImagesTab({ onChat }: { onChat(): void }): React.JSX.Element {
             e.preventDefault()
             e.stopPropagation()
             setOpen(null)
+          } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault()
+            step(e.key === 'ArrowLeft' ? -1 : 1)
           }
         }}
       >
@@ -66,6 +89,20 @@ export function ImagesTab({ onChat }: { onChat(): void }): React.JSX.Element {
           <button ref={back} type="button" className="btn" onClick={() => setOpen(null)}>
             ← All pictures
           </button>
+          <span className="spacer" />
+          {at >= 0 && shown.length > 1 && (
+            <>
+              <button type="button" className="btn btn-quiet" aria-label="The one before" title="The one before (←)" disabled={at === 0} onClick={() => step(-1)}>
+                ‹
+              </button>
+              <span className="set-sub gallery-count">
+                {at + 1} of {shown.length}
+              </span>
+              <button type="button" className="btn btn-quiet" aria-label="The next one" title="The next one (→)" disabled={at === shown.length - 1} onClick={() => step(1)}>
+                ›
+              </button>
+            </>
+          )}
         </div>
         <button type="button" className="gallery-big" title="Open it" onClick={() => void use('open')}>
           {src ? <img src={src} alt={item.prompt} /> : <img src={item.thumb} alt={item.prompt} />}
@@ -83,6 +120,9 @@ export function ImagesTab({ onChat }: { onChat(): void }): React.JSX.Element {
           </button>
           <button type="button" className="btn" onClick={() => void use('open')}>
             Open
+          </button>
+          <button type="button" className="btn" title="Puts its words in Chat as /image, to make another or change them" onClick={() => onDraw(item.prompt)}>
+            Draw again
           </button>
           <span className="spacer" />
           {confirming ? (
@@ -116,18 +156,38 @@ export function ImagesTab({ onChat }: { onChat(): void }): React.JSX.Element {
             <b>Add to gallery</b> under it.
           </p>
           <div className="tab-actions">
-            <button type="button" className="btn btn-accent" onClick={onChat}>
+            <button type="button" className="btn btn-accent" onClick={() => onDraw()}>
               Make one
             </button>
           </div>
         </section>
       ) : (
         <section className="set-section">
-          <h2>
-            {items.length} {items.length === 1 ? 'picture' : 'pictures'}
-          </h2>
+          <div className="gallery-head">
+            <h2>
+              {words.length ? `${shown.length} of ${items.length}` : items.length} {items.length === 1 ? 'picture' : 'pictures'}
+            </h2>
+            {items.length > 6 && (
+              <input
+                type="search"
+                className="field gallery-find"
+                placeholder="Find one…"
+                aria-label="Find a picture by what it was drawn from"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && find) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setFind('')
+                  }
+                }}
+              />
+            )}
+          </div>
+          {words.length > 0 && shown.length === 0 && <p className="set-sub">None drawn from “{find.trim()}”.</p>}
           <ul className="gallery-grid">
-            {items.map((it) => (
+            {shown.map((it) => (
               <li key={it.id}>
                 <button type="button" className="gallery-thumb" title={it.prompt} onClick={() => view(it)}>
                   <img src={it.thumb} alt={it.prompt} loading="lazy" />

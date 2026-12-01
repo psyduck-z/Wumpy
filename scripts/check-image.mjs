@@ -109,5 +109,18 @@ check('the gallery keeps its own copy', /copyFileSync\(path, this\.file\(id\)\)/
 check('Images is a tab', /id: 'images', label: 'Images'/.test(readFileSync('src/renderer/src/components/Tabs.tsx', 'utf8')), true)
 check('deleting from the gallery asks first', /confirming \?/.test(readFileSync('src/renderer/src/components/ImagesTab.tsx', 'utf8')), true)
 
+/* "keep improving": the gallery on every paired device, and the viewer. */
+{
+  const tab = readFileSync('src/renderer/src/components/ImagesTab.tsx', 'utf8')
+  const gal = readFileSync('src/main/gallery.ts', 'utf8')
+  check('a deleted picture is remembered, so a sync does not bring it back', /remove\(id: string\)[\s\S]*?this\.markGone\(\[id\]\)/.test(gal), true)
+  check('the deletions sit beside gallery.json, which an older Wumpy reads as a list', /'gallery-gone\.json'/.test(gal), true)
+  check('a picture from another device must open as one', /createFromBuffer\(bytes\)\s*\n\s*if \(img\.isEmpty\(\)\) return false/.test(gal), true)
+  check('the sync sees the gallery only while sharing it is on', /pictures: \(\) => \(settings\.get\('shareGallery'\) !== false \? theGallery : null\)/.test(main), true)
+  check('pictures from another device appear by themselves', /gallery\.onChanged\(refresh\)/.test(tab), true)
+  check('← and → step through them', /'ArrowLeft' \|\| e\.key === 'ArrowRight'/.test(tab), true)
+  check('Draw again puts its words back in Chat', /onDraw\(item\.prompt\)/.test(tab), true)
+}
+
 console.log(failed ? `\n${failed} image check(s) FAILED` : '\nall image checks pass')
 process.exit(failed ? 1 : 0)

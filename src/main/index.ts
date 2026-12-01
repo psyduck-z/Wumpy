@@ -254,6 +254,8 @@ let skills: SkillStore
 let skillSync: SkillSync
 /** Skills with their paired devices over Wi-Fi: see main/lansync.ts. */
 let lanSync: LanSync
+/* The Images tab's gallery, for the Wi-Fi sync: made with the picture IPC. */
+let theGallery: Gallery | null = null
 /** The settings that follow them to their paired devices (@shared/settingsync). */
 let settingsShare: SettingsShare
 let usage: UsageStore
@@ -2435,7 +2437,8 @@ function registerIpc(): void {
     app.getPath('userData'),
     (line) => console.log(`[wumpy] ${line}`)
   )
-  const gallery = new Gallery(app.getPath('userData'))
+  const gallery = new Gallery(app.getPath('userData'), () => panel?.send(IPC.galleryChanged, null))
+  theGallery = gallery
   const pictureCard = (key: string): ImageResult | null => {
     const shown = images.shown(key)
     return shown?.ok ? { ...shown, inGallery: gallery.has(images.entry(key)?.gallery) } : shown
@@ -2492,6 +2495,8 @@ function registerIpc(): void {
       try {
         const id = gallery.add(shown.path, entry.prompt ?? '', entry.model, basename(shown.path))
         images.mark(key, { gallery: id })
+        /* To the paired devices, soon: a kept picture is a reason to sync. */
+        lanSync?.nudge()
       } catch (err) {
         return { ok: false, message: `It could not be kept (${String(err).slice(0, 80)}).` }
       }
@@ -2508,7 +2513,11 @@ function registerIpc(): void {
     if (req?.how === 'download') return download(kept.path, kept.name)
     if (req?.how === 'open') return openPicture(kept.path)
     if (req?.how === 'copy') return copyPicture(kept.path)
-    if (req?.how === 'remove') return gallery.remove(id) ? { ok: true, message: 'Deleted.' } : { ok: false, message: 'It was already gone.' }
+    if (req?.how === 'remove') {
+      if (!gallery.remove(id)) return { ok: false, message: 'It was already gone.' }
+      lanSync?.nudge()
+      return { ok: true, message: settings.get('shareGallery') !== false && lanSync?.peers().length ? 'Deleted, here and on your other devices.' : 'Deleted.' }
+    }
     return { ok: false, message: 'Not something a picture can do.' }
   })
 
@@ -3300,6 +3309,7 @@ void app.whenReady().then(async () => {
       },
       drop: (name) => (name.startsWith('@') ? false : skillStore.drop(name))
     },
+    pictures: () => (settings.get('shareGallery') !== false ? theGallery : null),
     name: hostname() || 'another device',
     log: (line) => console.log(line),
     changed: () => {

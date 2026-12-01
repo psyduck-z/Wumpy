@@ -4383,9 +4383,9 @@ function namedControls(shot: Attachment): string[] {
       {tab === 'images' && (
         <div className="scroll tab-scroll">
           <ImagesTab
-            onChat={() => {
+            onDraw={(prompt) => {
               setTab('chat')
-              setPrefill('/image ')
+              setPrefill(`/image ${prompt ?? ''}`)
             }}
           />
         </div>

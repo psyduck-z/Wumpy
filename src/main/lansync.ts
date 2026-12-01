@@ -36,6 +36,11 @@
  * device ("Work laptop") and devices taken out of the network travel the same
  * way, and the newest word on each wins.
  *
+ * PICTURES. The Images tab's gallery rides along ("keep images safe"): a
+ * picture kept on one device is copied to the others, and one deleted is
+ * deleted on all of them. A picture is too big for one line, so it goes in
+ * pieces; and only with a Wumpy that says it knows how (`pics` in `ready`).
+ *
  * Nothing here starts until they pair: no broadcasts, no port, no firewall
  * prompt for anyone who never uses it.
  *
@@ -75,6 +80,11 @@ const LOOK_MS = 25_000
 /** Wrong codes a shown code survives. */
 const MAX_FAILS = 3
 const MAX_LINE = 512 * 1024
+/* A picture's piece: base64 inside the sealed line, base64 again, stays well under MAX_LINE. */
+const PIECE = 128 * 1024
+/** Bigger than any picture an image model makes; anything larger is not taken. */
+const MAX_PICTURE = 30 * 1024 * 1024
+const PICTURE_ID = /^[0-9a-f-]{36}$/
 
 /* ================================================================ SPAKE2
  * In the 2048-bit MODP group of RFC 3526 (whose prime Node has built in): p
@@ -289,7 +299,49 @@ function dial(address: string, port: number, ms = 4000): Promise<Socket | null> 
   })
 }
 
+/** The sync's line, and what pictures moved: "up to date; 2 pictures came". */
+function withPictures(line: string, moved: { got: number; sent: number } | null): string {
+  if (!moved || (!moved.got && !moved.sent)) return line
+  const n = (k: number): string => `${k} ${k === 1 ? 'picture' : 'pictures'}`
+  const what = [moved.got ? `${n(moved.got)} came` : '', moved.sent ? `${n(moved.sent)} went` : ''].filter(Boolean).join(', ')
+  return line === 'up to date' ? what : `${line}; ${what}`
+}
+
 /* ================================================================ the store */
+
+/** What a picture says about itself: as main/gallery.ts keeps it. */
+export interface PictureFacts {
+  prompt: string
+  model?: string
+  addedAt: number
+  name: string
+}
+
+/** The gallery, as the sync sees it (main/gallery.ts). */
+export interface LanPictures {
+  /** Every picture kept, and every one deleted. */
+  syncList(): { ids: string[]; gone: string[] }
+  read(id: string): { facts: PictureFacts; bytes: Buffer } | null
+  take(id: string, facts: PictureFacts, bytes: Buffer): boolean
+  forget(ids: string[]): number
+}
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && PICTURE_ID.test(x)) : [])
+
+/** What came over the wire about a picture, made safe to keep and to name a download after. */
+export function readFacts(raw: unknown): PictureFacts | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const at = Number(o.addedAt)
+  let name = (typeof o.name === 'string' ? o.name : '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').replace(/^\.+/, '').trim().slice(0, 120)
+  if (!/\.(jpe?g|png|webp)$/i.test(name)) name = 'picture.jpg'
+  return {
+    prompt: typeof o.prompt === 'string' ? o.prompt.slice(0, 4000) : '',
+    model: typeof o.model === 'string' && o.model ? o.model.slice(0, 200) : undefined,
+    addedAt: Number.isFinite(at) && at > 0 ? at : Date.now(),
+    name
+  }
+}
 
 export interface LanStore {
   syncView(also?: ReadonlySet<string>): Record<string, { text: string; hash: string; at: number }>
@@ -407,6 +459,8 @@ export interface LanOptions {
    * update can take minutes and ends in a restart.
    */
   update?: (from: string, want: Build | null) => void
+  /** The gallery, while sharing it is on; null when it is off. */
+  pictures?: () => LanPictures | null
 }
 
 export interface LanResult {
@@ -415,6 +469,8 @@ export interface LanResult {
   changed: boolean
   /** Which device, for a sync. */
   peer?: string
+  /** Pictures that came here, and went there. */
+  pictures?: { got: number; sent: number }
 }
 
 interface Heard {
@@ -807,10 +863,13 @@ export class LanSync {
       Object.entries(this.st.names).sort(),
       this.st.intros.map((i) => `${i.a}${i.b}${i.told.join('')}`).sort()
     ])
+    /* The gallery too, while it is shared: a picture kept or deleted is a reason to come. */
+    const pics = this.o.pictures?.()?.syncList()
+    const gallery = pics ? `${pics.ids.sort().join(',')}/${pics.gone.length}:${pics.gone.slice(-4).join(',')}` : ''
     const line = `${Object.keys(view)
       .sort()
       .map((n) => `${n}:${view[n].hash}`)
-      .join(',')}|${net}`
+      .join(',')}|${net}|${gallery}`
     const rev = createHash('sha256').update(line).digest('hex').slice(0, 16)
     this.revCache = { at: now, rev }
     return rev
@@ -1204,6 +1263,10 @@ export class LanSync {
           }
         }
       }
+      /* The pictures, with a Wumpy that knows the word. */
+      const pics = ready.pics === 1 ? (this.o.pictures?.() ?? null) : null
+      const moved = pics ? await this.swapPictures(wire, pics) : null
+      if (pics && !moved) return fail('stopped answering')
       this.revCache = null
       const mine = this.rev()
       const done = await wire.ask({ t: 'done', base, rev: mine })
@@ -1215,11 +1278,12 @@ export class LanSync {
       peer.port = port
       this.save()
       if (changed) this.o.changed()
-      const line = summary(steps).line
+      const line = withPictures(summary(steps).line, moved)
       this.o.log(`[skills] wifi sync with ${this.nameOf(peer.id, peer.name)}: ${line}${askUpdate ? '; asked it to update' : ''}`)
       return {
         ok: true,
         changed,
+        pictures: moved ?? undefined,
         message: askUpdate ? `Asked **${this.nameOf(peer.id, peer.name)}** to update itself. It restarts on its own once it has the newest build, waiting for it if it is not out yet.` : line,
         peer: this.nameOf(peer.id, peer.name)
       }
@@ -1228,6 +1292,71 @@ export class LanSync {
     } finally {
       wire?.close()
       this.busy = false
+    }
+  }
+
+  /**
+   * The gallery, both ways: each side's deletions first, then every picture
+   * one has that the other neither has nor deleted. Null when it stopped
+   * answering part way; what had arrived by then is kept.
+   */
+  private async swapPictures(wire: Wire, pics: LanPictures): Promise<{ got: number; sent: number } | null> {
+    const mine = pics.syncList()
+    const back = await wire.ask({ t: 'pics', ids: mine.ids, gone: mine.gone })
+    if (back?.t !== 'pics') return null
+    const theirIds = strings(back.ids)
+    const theirGone = strings(back.gone)
+    pics.forget(theirGone)
+    const now = pics.syncList()
+    const here = new Set([...now.ids, ...now.gone])
+    let got = 0
+    let sent = 0
+    for (const id of theirIds) {
+      if (here.has(id)) continue
+      const p = await this.fetchPicture(wire, id)
+      if (p === undefined) return null
+      if (p && pics.take(id, p.facts, p.bytes)) got++
+    }
+    const there = new Set([...theirIds, ...theirGone])
+    for (const id of now.ids) {
+      if (there.has(id)) continue
+      const p = pics.read(id)
+      if (!p || p.bytes.length > MAX_PICTURE) continue
+      for (let at = 0; at < p.bytes.length; at += PIECE) {
+        const r = await wire.ask({
+          t: 'picput',
+          id,
+          at,
+          size: p.bytes.length,
+          ...(at === 0 ? { facts: p.facts } : {}),
+          data: p.bytes.subarray(at, at + PIECE).toString('base64')
+        })
+        if (!r) return null
+        if (r.ok !== true) break
+        if (r.done === true) sent++
+      }
+    }
+    return { got, sent }
+  }
+
+  /** One picture, piece by piece. Undefined: the other device stopped answering. Null: it was not one to keep. */
+  private async fetchPicture(wire: Wire, id: string): Promise<{ facts: PictureFacts; bytes: Buffer } | null | undefined> {
+    const parts: Buffer[] = []
+    let size = 0
+    let facts: PictureFacts | null = null
+    for (let at = 0; ; ) {
+      const r = await wire.ask({ t: 'pic', id, at })
+      if (r?.t !== 'piece') return undefined
+      if (at === 0) {
+        size = Number(r.size)
+        facts = readFacts(r.facts)
+        if (!facts || !(size > 0 && size <= MAX_PICTURE)) return null
+      }
+      const b = Buffer.from(typeof r.data === 'string' ? r.data : '', 'base64')
+      if (!b.length || Number(r.size) !== size) return null
+      parts.push(b)
+      at += b.length
+      if (at >= size) return at === size && facts ? { facts, bytes: Buffer.concat(parts) } : null
     }
   }
 
@@ -1260,9 +1389,15 @@ export class LanSync {
     let sent: Intro[] = []
     let updateFor: string | null = null
     let updateWant: Build | null = null
+    const pics = this.o.pictures?.() ?? null
+    /* The picture being sent in pieces, read once; and the one coming in. */
+    let sending = null as { id: string; facts: PictureFacts; bytes: Buffer } | null
+    let coming = null as { id: string; facts: PictureFacts; size: number; parts: Buffer[]; got: number } | null
+    let picsIn = 0
     try {
-      /* ver: 1 - this one knows `build` and `update`. */
-      wire.send({ t: 'ready', mesh: 1, ver: 1 })
+      /* ver: 1 - this one knows `build` and `update`. pics: 1 - and pictures.
+         (Not ver: 2: a Wumpy that knows only 1 checks for exactly 1.) */
+      wire.send({ t: 'ready', mesh: 1, ver: 1, ...(pics ? { pics: 1 } : {}) })
       for (;;) {
         const m = await wire.next()
         if (!m) return
@@ -1303,6 +1438,50 @@ export class LanSync {
           const ok = this.o.store.drop(name)
           changed ||= ok
           wire.send({ t: 'ok', ok })
+        } else if (m.t === 'pics' && pics) {
+          /* What it has and has deleted: its deletions first, then what is here now. */
+          pics.forget(strings(m.gone))
+          const mine = pics.syncList()
+          wire.send({ t: 'pics', ids: mine.ids, gone: mine.gone })
+        } else if (m.t === 'pic' && pics) {
+          const id = String(m.id ?? '')
+          if (sending?.id !== id) {
+            const r = PICTURE_ID.test(id) ? pics.read(id) : null
+            sending = r ? { id, ...r } : null
+          }
+          const at = Math.max(0, Math.floor(Number(m.at) || 0))
+          if (!sending) wire.send({ t: 'piece', size: 0 })
+          else
+            wire.send({
+              t: 'piece',
+              size: sending.bytes.length,
+              ...(at === 0 ? { facts: sending.facts } : {}),
+              data: sending.bytes.subarray(at, at + PIECE).toString('base64')
+            })
+        } else if (m.t === 'picput' && pics) {
+          const id = String(m.id ?? '')
+          const at = Number(m.at)
+          const size = Number(m.size)
+          const data = Buffer.from(typeof m.data === 'string' ? m.data : '', 'base64')
+          if (at === 0) {
+            const facts = readFacts(m.facts)
+            coming = PICTURE_ID.test(id) && facts && size > 0 && size <= MAX_PICTURE ? { id, facts, size, parts: [], got: 0 } : null
+          }
+          if (!coming || coming.id !== id || at !== coming.got || !data.length || coming.got + data.length > coming.size) {
+            coming = null
+            wire.send({ t: 'ok', ok: false })
+            continue
+          }
+          coming.parts.push(data)
+          coming.got += data.length
+          if (coming.got < coming.size) {
+            wire.send({ t: 'ok', ok: true })
+            continue
+          }
+          const took = pics.take(coming.id, coming.facts, Buffer.concat(coming.parts))
+          if (took) picsIn++
+          coming = null
+          wire.send({ t: 'ok', ok: true, done: took })
         } else if (m.t === 'done') {
           const base = (m.base && typeof m.base === 'object' ? m.base : {}) as Record<string, string | null>
           this.revCache = null
@@ -1312,7 +1491,7 @@ export class LanSync {
           peer.synced = Date.now()
           this.save()
           wire.send({ t: 'done', rev: mine })
-          this.o.log(`[skills] wifi sync from ${this.nameOf(peer.id, peer.name)}${changed ? ': skills changed' : ''}`)
+          this.o.log(`[skills] wifi sync from ${this.nameOf(peer.id, peer.name)}${changed ? ': skills changed' : ''}${picsIn ? `; ${picsIn} ${picsIn === 1 ? 'picture' : 'pictures'} came` : ''}`)
           return
         } else return
       }
