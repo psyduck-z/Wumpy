@@ -19,6 +19,8 @@ export type CommandAction =
   | { kind: 'error'; message: string }
   | { kind: 'info'; message: string }
   | { kind: 'new' }
+  /** In or out of an incognito chat: not saved, no memory in or out. */
+  | { kind: 'incognito' }
   /** Hand the model a photograph of the screen, without it having to ask. */
   | { kind: 'screen'; ask: string }
   | { kind: 'chats' }
@@ -250,6 +252,12 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
     aliases: ['clear', 'reset'],
     hint: 'Start a fresh chat',
     run: () => ({ kind: 'new' })
+  },
+  {
+    name: 'incognito',
+    aliases: ['private', 'offrecord'],
+    hint: 'A chat that is not saved, with no memory in or out (again to leave)',
+    run: () => ({ kind: 'incognito' })
   },
   {
     name: 'screen',
@@ -518,7 +526,7 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
   },
   {
     name: 'remember',
-    aliases: ['context', 'notes'],
+    aliases: ['memory', 'context', 'notes'],
     hint: 'Notes Wumpy carries from one chat to the next',
     arg: '<thing to remember> | clear',
     /**

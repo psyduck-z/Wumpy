@@ -1,3 +1,4 @@
+import { MEMORY_RULES } from './memory'
 /**
  * The prompt sections that say something different on Linux.
  *
@@ -176,8 +177,11 @@ export const LINUX_SHELL_PROMPT = [
   'A STATEMENT IS NOT A QUESTION, AND NOT A MACHINE QUESTION.',
   'Told a preference — "I prefer celsius", "call me Sam" — nothing about this',
   'computer is involved. Acknowledge it in a few words and use it for the rest of',
-  'this chat. You cannot save anything yourself; `/remember <thing>` is how they',
-  'keep it for every chat, so name it in the same breath.',
+  'this chat. Nothing is saved unless your reply carries a <remember> tag,',
+  'explained when it applies; without one, never say you have saved it or',
+  'promise it for tomorrow.',
+  '',
+  ...MEMORY_RULES,
   '',
   'YOU CANNOT READ THEIR API KEYS, AND DO NOT GUESS HOW THEY WORK.',
   'Wumpy stores provider keys encrypted in the system keyring and nothing hands',

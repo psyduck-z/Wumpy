@@ -17,6 +17,9 @@ import { STAMP } from './sent'
  * when the answer is finished and shown as saved: "remember that I like
  * tea" no longer needs the command typed.
  *
+ * <forget>...</forget> takes the lines of their memory holding those words
+ * out of it: "forget that I like tea", or a line the model sees is wrong.
+ *
  * <skill name="..." ...>...</skill> is a skill (@shared/skills), made or
  * changed when they ask for one.
  *
@@ -24,10 +27,10 @@ import { STAMP } from './sent'
  *
  * Pure, for scripts/check-skills.mjs and check-speakahead.mjs.
  */
-const PRIVATE = /<(keep|remember|skill)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi
+const PRIVATE = /<(keep|remember|forget|skill)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi
 /* A tag still being written, cut off before its ">": "<rem", "<skill name=".
    Never a bare "<", which is "a < b" at the end of an answer. */
-const OPENING = /<(?:k(?:e(?:e(?:p)?)?)?|r(?:e(?:m(?:e(?:m(?:b(?:e(?:r)?)?)?)?)?)?)?|s(?:k(?:i(?:l(?:l)?)?)?)?)(?:\s[^>]*)?$/i
+const OPENING = /<(?:k(?:e(?:e(?:p)?)?)?|r(?:e(?:m(?:e(?:m(?:b(?:e(?:r)?)?)?)?)?)?)?|f(?:o(?:r(?:g(?:e(?:t)?)?)?)?)?|s(?:k(?:i(?:l(?:l)?)?)?)?)(?:\s[^>]*)?$/i
 
 export function withoutKept(text: string): string {
   const shown = text.includes('<') ? text.replace(PRIVATE, '').replace(OPENING, '').replace(/^\s+/, '') : text
@@ -38,6 +41,8 @@ export function withoutKept(text: string): string {
 
 export interface Saves {
   remember: string[]
+  /** Words from lines to take out of their memory. */
+  forget: string[]
   skills: Array<{ name: string; description: string; triggers: string[]; body: string; argumentHint?: string; aliases?: string[] }>
 }
 
@@ -48,10 +53,14 @@ function attribute(tag: string, name: string): string {
 
 /** What a finished answer asked to be saved. Closed tags only: a cut-off one saves nothing. */
 export function savesIn(text: string): Saves {
-  const out: Saves = { remember: [], skills: [] }
+  const out: Saves = { remember: [], forget: [], skills: [] }
   for (const m of text.matchAll(/<remember\b[^>]*>([\s\S]*?)<\/remember>/gi)) {
     const fact = m[1].replace(/\s+/g, ' ').trim()
     if (fact && fact.length <= 300) out.remember.push(fact)
+  }
+  for (const m of text.matchAll(/<forget\b[^>]*>([\s\S]*?)<\/forget>/gi)) {
+    const words = m[1].replace(/\s+/g, ' ').trim()
+    if (words && words.length <= 300) out.forget.push(words)
   }
   /* Attributes may hold a ">" inside quotes: argument-hint="<topic>". */
   for (const m of text.matchAll(/<skill\b((?:"[^"]*"|'[^']*'|[^>"'])*)>([\s\S]*?)<\/skill>/gi)) {

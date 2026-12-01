@@ -1,3 +1,4 @@
+import { MEMORY_RULES } from './memory'
 import { LINUX_APPS_PROMPT, LINUX_CLOSE_PROMPT, LINUX_DESKTOP_NOTE, LINUX_SHELL_PROMPT, linuxVoice } from './linux'
 import type { Assistant } from './types'
 import { LINUX_WRITE_PROMPT, WRITE_PROMPT } from './writefile'
@@ -120,14 +121,7 @@ export const SHELL_PROMPT = [
    * an unmentioned command, never a false claim, because the line that has
    * to stay true - you cannot save anything - is ungated above.
    */
-  'ONE THING DOES PERSIST, AND IT IS THEIRS.',
-  'Their notes: a file read on every turn, in the facts above. To add a line,',
-  'put <remember>one short fact</remember> anywhere in your reply - Wumpy saves',
-  'it when you finish, shows them the line, and never reads the tag aloud.',
-  'Use it when they ask you to remember something or state a lasting',
-  'preference - not for passing remarks, never for passwords or keys. One',
-  'fact per tag, written about them: "They prefer celsius." `/remember <thing>`',
-  'and `/remember clear` are theirs too.',
+  ...MEMORY_RULES,
   '',
   'AND WHEN YOU HAVE NO PLAN, THE ANSWER IS WORDS, NOT THE NEAREST EXAMPLE.',
   'Asked to remember a preference, Wumpy proposed Get-Command git. Nothing',
@@ -1712,7 +1706,7 @@ const STARTS: Record<'install' | 'picture' | 'remember', readonly string[]> = {
   install: ['AND AN INSTALL IS NOT FINISHED UNTIL SOMETHING SAYS IT IS.', 'Do not call that done'],
   /* One paragraph, and the shortest entry here: the rule that must survive
      its absence is in the paragraph above it rather than in a stub. */
-  remember: ['ONE THING DOES PERSIST, AND IT IS THEIRS.'],
+  remember: [MEMORY_RULES[0]],
   picture: [
     'THEY CAN SHOW YOU THINGS.',
     'YOU CAN MAKE A PICTURE.',

@@ -18,7 +18,7 @@ export interface InputHistory {
   /** True while showing a recalled entry rather than the live draft. */
   browsing: boolean
   /** Records a submitted line and leaves the walk. */
-  push(text: string): void
+  push(text: string, keep?: boolean): void
   /** Abandons the walk without changing the box. */
   reset(): void
 }
@@ -48,7 +48,8 @@ export function useInputHistory(): InputHistory {
     setBrowsing(false)
   }, [])
 
-  const push = useCallback((text: string) => {
+  /** `keep`: false in an incognito chat - Up still finds it until a restart, the disk never does. */
+  const push = useCallback((text: string, keep = true) => {
     const entry = text.trim()
 
     /**
@@ -76,7 +77,7 @@ export function useInputHistory(): InputHistory {
     // for a round trip to the main process.
     walk.current.push(text)
     setBrowsing(false)
-    if (!entry) return
+    if (!entry || !keep) return
     void window.wumpy.history.add(entry).then((list) => walk.current.load(list))
   }, [])
 

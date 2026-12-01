@@ -1368,6 +1368,20 @@ is copied to your devices paired over Wi-Fi, so losing one device loses no
 pictures; deleting one deletes it on all of them. The chat stays as it was
 underneath all of them.
 
+**Memory.** Wumpy keeps a short file of things about you from one chat to the
+next, as Claude does. Ask it to remember something, state a preference, or
+correct it ("don't mention the weather") and it saves a line, saying so in the
+chat: *Saved to memory: "Never mention the weather to them."* Say "forget
+that" and it takes the line out. Settings → **Memory** shows all of it to read,
+change or empty; `/remember <thing>` adds one yourself.
+
+**Incognito.** The mask at the top right (or `/incognito`) starts a chat that
+is not saved: no file, no title, nothing kept for Up after a restart, and your
+memory is neither shown to Wumpy nor added to. It is black and white and in
+the monospace face, so it is never mistaken for an ordinary chat. The mask
+again, or opening a saved chat, leaves it. Commands it runs are still in the
+log (`/log`), which is about what happened to your computer.
+
 Or tray → **Open settings file**, or edit `%APPDATA%\Wumpy\settings.json`. Model
 and toggle changes apply immediately; hotkey changes apply on restart.
 

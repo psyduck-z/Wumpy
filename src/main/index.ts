@@ -852,7 +852,8 @@ function factsFor(
   handsFree = false,
   messages: ChatRequest['messages'] = [],
   chatId: string | null = null,
-  stopAt: number | null = null
+  stopAt: number | null = null,
+  incognito = false
 ): string {
   /* Everything they have said in this chat, for the skills that came up. */
   const lastReplyOf = (list: ChatRequest['messages']): string => {
@@ -899,14 +900,22 @@ function factsFor(
     ...agentFacts(chatId),
     ...(stopAt ? deadlineFact(stopAt, now.getTime()) : []),
     // One file the user owns, carried from chat to chat. See context.ts.
-    ...notes.forPrompt(),
+    /* Not in an incognito chat: nothing from memory comes in, and nothing
+       goes to it - as in Claude's. */
+    ...(incognito
+      ? [
+          '- This is an INCOGNITO chat: it is not saved, and their memory is neither shown to you nor added to.',
+          '  <remember> and <forget> do nothing here; asked to remember something, say so, and that a normal chat can.'
+        ]
+      : notes.forPrompt()),
     /* "Remember that I prefer celsius" was answered "Got it - celsius it
        is" and nothing was kept: the rule is in the instructions, far above.
        Said here, beside the message it is about, when it is about this. */
-    ...(asksToKeep(said[said.length - 1] ?? '')
+    ...(!incognito && asksToKeep(said[said.length - 1] ?? '')
       ? [
-          '- If they just asked you to remember something, or said how they want things from now on, put it',
-          '  in <remember>one short fact about them</remember> in your reply, or it is not kept for later chats.'
+          '- If they just asked you to remember something, said how they want things from now on, or corrected',
+          '  how you answer, put it in <remember>one short fact about them</remember> in your reply, or it is',
+          '  not kept for later chats.'
         ]
       : []),
     ...buildFacts(messages),
@@ -3003,7 +3012,11 @@ ${command}`
     }
   )
 
-  ipcMain.handle(IPC.contextSet, (_e, req: { text: string; append?: boolean }) => {
+  ipcMain.handle(IPC.contextSet, (_e, req: { text: string; append?: boolean; forget?: boolean }) => {
+    if (req?.forget) {
+      const r = notes.forget(String(req.text ?? ''))
+      return { ok: r.ok, why: r.why, text: notes.read(), truncated: notes.truncated(), removed: r.removed }
+    }
     const result = req?.append ? notes.add(req.text ?? '') : notes.write(req?.text ?? '')
     return { ok: result.ok, why: result.why, text: notes.read(), truncated: notes.truncated() }
   })
@@ -5687,7 +5700,8 @@ function withContext(req: ChatRequest): Array<Pick<ChatMessage, 'role' | 'conten
     req.context.handsFree === true,
     req.messages,
     req.context.chatId ?? null,
-    typeof req.context.deadline === 'number' ? req.context.deadline : null
+    typeof req.context.deadline === 'number' ? req.context.deadline : null,
+    req.context.incognito === true
   )
 
   /*

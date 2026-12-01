@@ -162,7 +162,7 @@ const tokensFor = (list) => A.preambleTokens({ ...FULL, needs: list })
    save anything" to "nothing is saved without the tag", 11 tokens; how the
    tag works is in the paragraph gated on remembering, which is where the
    other 43 went. */
-check('everything, as it was', A.preambleTokens(FULL), 16036)
+check('everything, as it was', A.preambleTokens(FULL), 16026)
 check('a turn about nothing in particular', tokensFor([]), 8741)
 check('which is a third of it gone', A.preambleTokens(FULL) - tokensFor([]) > 4500, true)
 check('a turn about the screen', tokensFor(['desktop']) < A.preambleTokens(FULL), true)
@@ -239,8 +239,8 @@ check('and so is no list at all', A.shellFor(undefined) === A.SHELL_PROMPT, true
   check('the install rules cost 206', cost('install'), 206)
   check('the picture rules cost 611 (making one, too)', cost('picture'), 611)
   /* 471 of format, less the one line of rule that stays behind in its place. */
-  check('the write format costs 565', cost('write'), 565)
-  check('all three together', cost('install') + cost('picture') + cost('write'), 1382)
+  check('the write format costs 564', cost('write'), 564)
+  check('all three together', cost('install') + cost('picture') + cost('write'), 1381)
 }
 {
   /* The prohibition has to outlive the section it starts: dropping the write
@@ -387,10 +387,10 @@ check('nor one about opening a site', needs(said('I opened vocabulary.com for yo
 
 /* ------------------------------------------------------- the shape contract */
 
-check('no list at all means everything', A.preambleTokens({ ...FULL }), 16036)
-check('an empty list is a real answer, not everything', tokensFor([]) < 16036, true)
+check('no list at all means everything', A.preambleTokens({ ...FULL }), 16026)
+check('an empty list is a real answer, not everything', tokensFor([]) < 16026, true)
 check('one capability is not the other', tokensFor(['open']) !== tokensFor(['desktop']), true)
-check('every topic together is everything', tokensFor(ALL), 16036)
+check('every topic together is everything', tokensFor(ALL), 16026)
 
 /* --------------------------------------------------------------- the wiring */
 

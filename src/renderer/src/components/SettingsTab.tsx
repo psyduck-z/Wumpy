@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApprovalMode, Dock, SyncInfo, VoiceprintState, WumpySettings } from '@shared/types'
 import { IMAGE_STYLES, STYLE_MAX, cleanStyle } from '@shared/style'
+import { MAX_CONTEXT_CHARS } from '@shared/memory'
 import { DEFAULT_ENGINE, SEARCH_ENGINES, isSearchEngine } from '@shared/links'
 import { APP_WINDOW, ON_LINUX } from '../appwindow'
 import { DOCK_CYCLE } from './Header'
@@ -521,6 +522,12 @@ export function SettingsTab({
         />
       </section>
 
+      {/* "memory ... a markdown file that Claude reads": Wumpy's, to read and change. */}
+      <section className="set-section">
+        <h2>Memory</h2>
+        <MemoryField />
+      </section>
+
       <section className="set-section">
         <h2>Commands and the web</h2>
         <Row what="Commands" sub={APPROVALS.find((a) => a.id === settings.approvalMode)?.sub} cmd="Shift+Tab">
@@ -613,6 +620,105 @@ export function SettingsTab({
  * so there is no Save button to forget. The picture style has one-click
  * starting points.
  */
+/**
+ * Their memory (main/context.ts): what Wumpy keeps from one chat to the
+ * next, one line a fact. Wumpy adds to it when they ask it to remember
+ * something, state a preference or correct it ("don't mention the
+ * weather"), and says so in the chat each time; here they can read all of
+ * it, change any line, or empty it. Saved as they stop typing.
+ */
+function MemoryField(): React.JSX.Element {
+  const [text, setText] = useState<string | null>(null)
+  const [path, setPath] = useState('')
+  const [said, setSaid] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const last = useRef('')
+  useEffect(() => {
+    void window.wumpy.context.get().then((r) => {
+      last.current = r.text
+      setText(r.text)
+      setPath(r.path)
+    })
+    return () => {
+      if (timer.current) clearTimeout(timer.current)
+    }
+  }, [])
+  const save = (next: string): void => {
+    if (timer.current) clearTimeout(timer.current)
+    if (next.trim() === last.current.trim()) return
+    void window.wumpy.context.set(next).then((r) => {
+      if (!r.ok) return setSaid(r.why || 'It could not be saved.')
+      last.current = r.text
+      setSaid('Saved')
+      setTimeout(() => setSaid(''), 1500)
+    })
+  }
+  if (text === null) return <p className="set-sub">…</p>
+  const over = text.trim().length > MAX_CONTEXT_CHARS
+  return (
+    <div className="style-field memory-field">
+      <label className="style-label">
+        <span>What Wumpy remembers about you</span>
+        {said && <span className="set-sub">{said}</span>}
+      </label>
+      <textarea
+        className="field style-text memory-text"
+        rows={Math.min(10, Math.max(3, text.split('\n').length + 1))}
+        placeholder={'Nothing yet. Tell Wumpy "remember that I prefer celsius", or "don\'t mention the weather", and it lands here - or write lines yourself:\n- They prefer celsius.'}
+        aria-label="What Wumpy remembers about you"
+        spellCheck={false}
+        value={text}
+        onChange={(e) => {
+          const next = e.target.value
+          setText(next)
+          if (timer.current) clearTimeout(timer.current)
+          timer.current = setTimeout(() => save(next), 900)
+        }}
+        onBlur={() => save(text)}
+      />
+      <p className={`set-sub ${over ? 'is-warn' : ''}`}>
+        {over
+          ? `${text.trim().length} characters: only the first ${MAX_CONTEXT_CHARS} go with each chat. Trim it.`
+          : `Sent with every chat except incognito ones · ${text.trim().length} of ${MAX_CONTEXT_CHARS} characters`}
+        {path && (
+          <>
+            {' · '}
+            <code title={path}>{path.split(/[\\/]/).pop()}</code>
+          </>
+        )}
+      </p>
+      {text.trim() && (
+        <div className="style-choices">
+          {confirming ? (
+            <span className="confirm">
+              <span className="confirm-ask">Forget everything here?</span>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  setConfirming(false)
+                  setText('')
+                  save('')
+                }}
+              >
+                Forget all
+              </button>
+              <button type="button" className="btn" autoFocus onClick={() => setConfirming(false)}>
+                Keep it
+              </button>
+            </span>
+          ) : (
+            <button type="button" className="btn btn-quiet" onClick={() => setConfirming(true)}>
+              Forget all
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function StyleField({
   what,
   placeholder,

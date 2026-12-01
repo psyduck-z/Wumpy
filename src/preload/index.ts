@@ -262,7 +262,10 @@ const api = {
       text: string,
       append = false
     ): Promise<{ ok: boolean; why: string; text: string; truncated: boolean }> =>
-      ipcRenderer.invoke(IPC.contextSet, { text, append })
+      ipcRenderer.invoke(IPC.contextSet, { text, append }),
+    /** Takes the lines holding these words out of their memory. */
+    forget: (words: string): Promise<{ ok: boolean; why: string; text: string; truncated: boolean; removed: string[] }> =>
+      ipcRenderer.invoke(IPC.contextSet, { text: words, forget: true })
   },
   /** Skills: files the user owns, made or changed by a <skill> tag (see @shared/skills). */
   skills: {

@@ -825,6 +825,11 @@ export interface ChatRequest {
     handsFree?: boolean
     /** When the user said to stop (see @shared/deadline), if they did and it is still ahead. */
     deadline?: number | null
+    /**
+     * An incognito chat (the mask in the header): not saved, and memory is
+     * neither shown to the model nor added to. See renderer/src/App.tsx.
+     */
+    incognito?: boolean
   }
 }
 

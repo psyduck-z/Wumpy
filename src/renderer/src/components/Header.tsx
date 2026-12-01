@@ -40,6 +40,26 @@ function DockGlyph({ dock }: { dock: Dock }): React.JSX.Element {
   )
 }
 
+/**
+ * The incognito mask: two eyes in a band, as a disguise is drawn. Used on the
+ * header button and the empty incognito chat.
+ */
+export function MaskGlyph({ size = 13 }: { size?: number }): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M1.5 6.2c0-1 .8-1.6 1.8-1.4C5 5.1 6.4 5.6 8 5.6s3-.5 4.7-.8c1-.2 1.8.4 1.8 1.4 0 2.6-1.6 4.6-3.6 4.6-1.3 0-2.1-.9-2.9-.9s-1.6.9-2.9.9c-2 0-3.6-2-3.6-4.6z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <ellipse cx="5" cy="7.6" rx="1.3" ry="0.9" fill="currentColor" />
+      <ellipse cx="11" cy="7.6" rx="1.3" ry="0.9" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function Header({
   status,
   dock,
@@ -49,6 +69,8 @@ export function Header({
   onNewChat,
   onShowChats,
   onRename,
+  incognito = false,
+  onToggleIncognito,
   onClose,
   hotkeyLabel,
   title,
@@ -65,6 +87,9 @@ export function Header({
   onShowChats(): void
   /** Clicking the title offers to rename it. */
   onRename(): void
+  /** An incognito chat is open: see App.tsx. */
+  incognito?: boolean
+  onToggleIncognito?(): void
   onClose(): void
   hotkeyLabel: string
   title: string | null
@@ -94,7 +119,9 @@ export function Header({
         </span>
         {/* The obvious thing to try on a title is to click it, and it used to
             do nothing at all. */}
-        {title ? (
+        {incognito ? (
+          <strong className="brand-incognito">Incognito</strong>
+        ) : title ? (
           <button type="button" className="brand-title" onClick={onRename} title="Rename this chat">
             {title}
           </button>
@@ -151,6 +178,21 @@ export function Header({
             }
           >
             Update ready
+          </button>
+        )}
+        {onToggleIncognito && (
+          <button
+            type="button"
+            onClick={onToggleIncognito}
+            className={incognito ? 'is-on' : ''}
+            aria-pressed={incognito}
+            title={
+              incognito
+                ? 'Leave incognito (/incognito) — this chat is let go, it was never saved'
+                : 'Incognito chat (/incognito) — not saved, and no memory in or out'
+            }
+          >
+            <MaskGlyph />
           </button>
         )}
         <button type="button" onClick={onShowChats} title="Saved chats (/chats)">

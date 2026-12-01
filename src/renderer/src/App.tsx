@@ -142,7 +142,7 @@ import {
   trailLines,
   type Visit
 } from '@shared/circling'
-import { DOCK_CYCLE, Header } from './components/Header'
+import { DOCK_CYCLE, Header, MaskGlyph } from './components/Header'
 import { Tabs, type Tab } from './components/Tabs'
 import { SettingsTab } from './components/SettingsTab'
 import { SkillsTab } from './components/SkillsTab'
@@ -376,6 +376,16 @@ export default function App(): React.JSX.Element {
   const [savedChats, setSavedChats] = useState<ChatSummary[]>([])
   const [chatId, setChatId] = useState<string>(() => nextId())
   const [chatTitle, setChatTitle] = useState<string | null>(null)
+  /*
+   * An incognito chat: "the good thing about incognito mode is that it
+   * doesn't save the chats". The mask in the header starts one. Nothing of
+   * it is written - not the chat, not its title, not the lines for Up - and
+   * memory is left out of it both ways (see factsFor in the main process
+   * and saves.ts). It looks different, black and white, so it is never
+   * mistaken for a chat that is being kept. Leaving it, or opening another
+   * chat, lets it go.
+   */
+  const [incognito, setIncognito] = useState(false)
   /** Set once the user renames, so automatic titling stops touching it. */
   const [titleLocked, setTitleLocked] = useState(false)
 
@@ -511,8 +521,8 @@ export default function App(): React.JSX.Element {
   // Keep the model's view of the app current. In an effect rather than in the
   // render body, which would write to a ref during render.
   useEffect(() => {
-    chat.setContext({ chatTitle, chatId })
-  }, [chat, chatTitle, chatId])
+    chat.setContext({ chatTitle, chatId, incognito })
+  }, [chat, chatTitle, chatId, incognito])
 
   /**
    * Close, immediately.
@@ -564,6 +574,15 @@ export default function App(): React.JSX.Element {
     liveNotes.reset()
   }, [chat, listening, liveNotes])
 
+  /* In or out of incognito: a fresh chat either way, the incognito one let go. */
+  const toggleIncognito = useCallback(() => {
+    const next = !incognito
+    newChat()
+    setIncognito(next)
+    setTab('chat')
+    if (next) setFocusToken((n) => n + 1)
+  }, [incognito, newChat])
+
   /**
    * Renames the current chat.
    *
@@ -587,6 +606,7 @@ export default function App(): React.JSX.Element {
 
       setChatTitle(next)
       setTitleLocked(true)
+      if (incognito) return
 
       void (async () => {
         // `rename` only rewrites the title field. It returns null when the chat
@@ -603,7 +623,7 @@ export default function App(): React.JSX.Element {
         void refreshChats()
       })()
     },
-    [chat, chatId, refreshChats]
+    [chat, chatId, incognito, refreshChats]
   )
 
   const openChat = useCallback(
@@ -614,6 +634,8 @@ export default function App(): React.JSX.Element {
         return
       }
       setRevealed(0)
+      /* A saved chat is not an incognito one. */
+      setIncognito(false)
       chat.replace(loaded.messages)
       // A reopened chat brings back proposals whose ids were claimed when
       // they first ran. Without this it would find them all already done and
@@ -1852,7 +1874,7 @@ function namedControls(shot: Attachment): string[] {
   restartRef.current = async (why: string): Promise<void> => {
     const real = chat.messages.filter((m) => !m.local)
     let keep = false
-    if (real.length && (settings?.autoSave ?? true)) {
+    if (real.length && (settings?.autoSave ?? true) && !incognito) {
       keep = await window.wumpy.chats
         .save({ id: chatId, title: chatTitle ?? undefined, messages: chat.messages, titleLocked })
         .then((saved) => saved !== null)
@@ -1882,6 +1904,10 @@ function namedControls(shot: Attachment): string[] {
           return
         case 'new':
           newChat()
+          return
+
+        case 'incognito':
+          toggleIncognito()
           return
 
         /**
@@ -2985,7 +3011,7 @@ function namedControls(shot: Attachment): string[] {
           return
       }
     },
-    [chat, listening, liveNotes, newChat, openChat, patch, pinned, refreshChats, retitle, settings, startListening, update]
+    [chat, listening, liveNotes, newChat, openChat, toggleIncognito, patch, pinned, refreshChats, retitle, settings, startListening, update]
   )
 
   const onSend = useCallback(
@@ -3418,7 +3444,8 @@ function namedControls(shot: Attachment): string[] {
   chatTitleRef.current = chatTitle
 
   useEffect(() => {
-    if (streaming || titleLocked) return
+    /* An incognito chat is never named: a name is only for finding it again. */
+    if (streaming || titleLocked || incognito) return
 
     const real = chat.messages.filter((m) => !m.local && !m.error)
     const answered = real.some((m) => m.role === 'assistant' && m.content.trim())
@@ -3451,7 +3478,7 @@ function namedControls(shot: Attachment): string[] {
           .save({ id: forChat, title, messages: chat.messages })
           .then(() => refreshChats())
       })
-  }, [chat.messages, chatId, refreshChats, streaming, titleLocked])
+  }, [chat.messages, chatId, incognito, refreshChats, streaming, titleLocked])
 
   /**
    * Persists the conversation whenever it settles. Debounced and keyed on the
@@ -3459,7 +3486,7 @@ function namedControls(shot: Attachment): string[] {
    */
   useEffect(() => {
     if (!(settings?.autoSave ?? true)) return
-    if (streaming) return
+    if (streaming || incognito) return
     const real = chat.messages.filter((m) => !m.local)
     if (real.length === 0) return
 
@@ -3478,7 +3505,7 @@ function namedControls(shot: Attachment): string[] {
         })
     }, 600)
     return () => clearTimeout(timer)
-  }, [chat.messages, chatId, chatTitle, refreshChats, settings, streaming, titleLocked])
+  }, [chat.messages, chatId, chatTitle, incognito, refreshChats, settings, streaming, titleLocked])
 
   /* ----------------------------------------------------------------- scroll */
 
@@ -4288,7 +4315,7 @@ function namedControls(shot: Attachment): string[] {
 
   return (
     <div
-      className={`panel dock-${dock} ${compact ? 'is-compact' : 'is-tall'}`}
+      className={`panel dock-${dock} ${compact ? 'is-compact' : 'is-tall'}${incognito ? ' is-incognito' : ''}`}
       data-theme="dark"
     >
       <Header
@@ -4302,6 +4329,8 @@ function namedControls(shot: Attachment): string[] {
         onTogglePin={togglePin}
         onNewChat={newChat}
         onRename={() => setPrefill(`/rename ${chatTitle ?? ''}`)}
+        incognito={incognito}
+        onToggleIncognito={toggleIncognito}
         onShowChats={() => {
           void refreshChats()
           setPicker((p) => (p ? null : 'resume'))
@@ -4419,6 +4448,7 @@ function namedControls(shot: Attachment): string[] {
               online={assistant?.ready ?? false}
               model={model}
               compact={compact}
+              incognito={incognito}
             />
           ) : (
             shown.map((m) => {
@@ -4587,6 +4617,7 @@ function namedControls(shot: Attachment): string[] {
       <Composer
         onSend={onSend}
         onStop={stopAndMaybeEdit}
+        offRecord={incognito}
         streaming={streaming}
         activity={activity}
         focusToken={focusToken}
@@ -4601,7 +4632,7 @@ function namedControls(shot: Attachment): string[] {
           setPrefill(queued[0] ?? '')
           setQueued((rest) => rest.slice(1))
         }}
-        placeholder="Ask Wumpy…"
+        placeholder={incognito ? 'Ask Wumpy, off the record…' : 'Ask Wumpy…'}
       />
       </div>
     </div>
@@ -4612,13 +4643,29 @@ function Empty({
   hotkeyLabel,
   online,
   model,
-  compact
+  compact,
+  incognito
 }: {
   hotkeyLabel: string
   online: boolean
   model: string
   compact: boolean
+  incognito: boolean
 }): React.JSX.Element {
+  if (incognito) {
+    return (
+      <div className="empty empty-incognito">
+        <span className="empty-mask" aria-hidden="true">
+          <MaskGlyph size={44} />
+        </span>
+        {!compact && <h1>Incognito chat</h1>}
+        <p>
+          Not saved, and kept out of your memory: Wumpy doesn&rsquo;t see what it remembers about you, and nothing from
+          here is added. Commands it runs are still in the log. The mask, top right, leaves.
+        </p>
+      </div>
+    )
+  }
   return (
     <div className="empty">
       <img className="empty-mark" src={logo} alt="" width={48} height={48} />

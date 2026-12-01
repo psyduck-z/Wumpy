@@ -21,6 +21,7 @@ import { app } from 'electron'
 import { readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeAtomic } from './atomic'
+import { MAX_CONTEXT_CHARS } from '@shared/memory'
 
 /**
  * Roughly 500 tokens at four characters each.
@@ -30,7 +31,7 @@ import { writeAtomic } from './atomic'
  * paid on top of them on every turn. Big enough for a dozen real facts,
  * small enough that nobody notices it in the bill.
  */
-export const MAX_CONTEXT_CHARS = 2000
+export { MAX_CONTEXT_CHARS }
 
 export class ContextStore {
   private readonly file = join(app.getPath('userData'), 'context.md')
@@ -105,6 +106,27 @@ export class ContextStore {
     const merged = existing ? `${existing}${String.fromCharCode(10)}- ${one}` : `- ${one}`
     const result = this.write(merged)
     return { ...result, chars: merged.length }
+  }
+
+  /**
+   * Takes out the lines holding `words`: "forget that I like tea". Matched
+   * loosely - case, punctuation and the "- " in front do not matter - and
+   * only lines that hold every word, so "tea" does not take "team meetings
+   * on Monday" with it unless that is all there is to go on.
+   */
+  forget(words: string): { ok: boolean; why: string; removed: string[] } {
+    const plain = (t: string): string => ` ${t.toLowerCase().replace(/^[-*\s]+/, '').replace(/[^a-z0-9]+/g, ' ').trim()} `
+    const want = plain(words).trim().split(' ').filter(Boolean)
+    if (!want.length) return { ok: false, why: 'Nothing to forget.', removed: [] }
+    const lines = this.read().split(String.fromCharCode(10))
+    const hit = (l: string): boolean => {
+      const p = plain(l)
+      return want.every((w) => p.includes(` ${w} `))
+    }
+    const removed = lines.filter((l) => l.trim() && hit(l))
+    if (!removed.length) return { ok: true, why: '', removed }
+    const result = this.write(lines.filter((l) => !hit(l)).join(String.fromCharCode(10)))
+    return { ...result, removed: result.ok ? removed.map((l) => l.replace(/^[-*\s]+/, '').trim()) : [] }
   }
 
   clear(): { ok: boolean; why: string } {

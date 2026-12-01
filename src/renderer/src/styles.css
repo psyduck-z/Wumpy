@@ -4110,3 +4110,54 @@ input.field {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* ------------------------------------------------------- an incognito chat */
+/*
+ * "everything changes ... like the black and white theme": so an incognito
+ * chat is never mistaken for one being kept. The accent and the blue go to
+ * greys and white, the panel to pure black, and the type to the monospace
+ * face. What means something keeps its colour: the four permission kinds
+ * and danger red say what is at stake, incognito or not.
+ */
+.panel.is-incognito {
+  --bg: 0 0 0;
+  --surface: 10 10 10;
+  --raised: 24 24 24;
+  --accent: 235 235 235;
+  --accent-soft: 255 255 255 / 0.12;
+  --accent-text: 245 245 245;
+  --on-accent: 0 0 0;
+  --blue: 190 190 190;
+  --blue-soft: 255 255 255 / 0.1;
+  --blue-text: 210 210 210;
+  --outline: 255 255 255 / 0.32;
+  font-family: var(--mono);
+}
+.panel.is-incognito .brand-mark img {
+  filter: grayscale(1) contrast(1.1);
+}
+.brand-incognito {
+  letter-spacing: 0.04em;
+}
+.empty-mask {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  border-radius: 16px;
+  border: 1px solid rgb(var(--outline));
+  color: rgb(var(--text));
+}
+.empty-incognito p {
+  max-width: 34em;
+  margin-inline: auto;
+}
+.memory-text {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.memory-field .is-warn {
+  color: rgb(var(--warn));
+}

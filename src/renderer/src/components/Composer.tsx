@@ -32,10 +32,13 @@ export function Composer({
   placeholder,
   canSeeMedia = false,
   describedBy,
-  onSay
+  onSay,
+  offRecord = false
 }: {
   onSend(text: string, images?: Attachment[]): void
   onStop(): void
+  /** An incognito chat: what is typed is not kept for Up after a restart. */
+  offRecord?: boolean
   streaming: boolean
   /** What the model is doing right now, or null. Only while streaming. */
   activity?: Activity | null
@@ -504,7 +507,7 @@ export function Composer({
     // Sending while busy used to do nothing at all: the keystroke vanished and
     // the box kept the text, with no sign that anything had happened. The app
     // decides what to do with it - queue it, or take it as an aside.
-    history.push(value)
+    history.push(value, !offRecord)
     /**
      * The markers are what was edited; the model gets what was pasted.
      *
@@ -575,7 +578,7 @@ export function Composer({
           if (e.key === 'Tab' || spec.argRequired) {
             accept(spec)
           } else {
-            history.push(`/${spec.name}`)
+            history.push(`/${spec.name}`, !offRecord)
             onSend(`/${spec.name}`)
             setValue('')
           }

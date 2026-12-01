@@ -63,7 +63,7 @@ export interface ChatState {
   /** False when a turn is already in flight and the message was not sent. */
   send(text: string, displayText?: string, images?: Attachment[], automatic?: boolean): boolean
   /** Live facts handed to the model each turn; set by the app. */
-  setContext(ctx: { chatTitle: string | null; chatId: string | null }): void
+  setContext(ctx: { chatTitle: string | null; chatId: string | null; incognito?: boolean }): void
   /** Messages as the model would see them, for size estimates and compaction. */
   history(): Array<{ role: string; content: string }>
   /**
@@ -165,7 +165,7 @@ export function useChat(): ChatState {
   /** Assistant message being filled by that request. */
   const activeMessage = useRef<string | null>(null)
   /** Facts about the app that the model cannot see for itself. */
-  const context = useRef<{ chatTitle: string | null; chatId: string | null }>({ chatTitle: null, chatId: null })
+  const context = useRef<{ chatTitle: string | null; chatId: string | null; incognito?: boolean }>({ chatTitle: null, chatId: null })
   /** Mirrors `messages` so `send` can read history without a stale closure. */
   const messagesRef = useRef<ChatMessage[]>([])
   messagesRef.current = messages
@@ -217,7 +217,7 @@ export function useChat(): ChatState {
       /* What the answer asked to be kept: a line for their notes, a skill.
          Saved once, here, when it is finished - never from a chat reopened
          later - and each one said, so nothing is kept behind their back. */
-      if (written.current.id === d.requestId) void keepSaves(written.current.text, noteRef.current)
+      if (written.current.id === d.requestId) void keepSaves(written.current.text, noteRef.current, context.current.incognito === true)
       written.current = { id: '', text: '' }
       /* Marked before the message stops being the active one. An answer that
          hit the cap has to say so: everything else about the end of a turn
@@ -356,7 +356,8 @@ export function useChat(): ChatState {
         messageCount: history.length,
         actions: actionFacts(),
         handsFree: handsFree(),
-        deadline: deadline.get()
+        deadline: deadline.get(),
+        incognito: context.current.incognito === true
       }
     })
     return true
@@ -489,7 +490,7 @@ export function useChat(): ChatState {
     )
   }, [])
 
-  const setContext = useCallback((ctx: { chatTitle: string | null; chatId: string | null }) => {
+  const setContext = useCallback((ctx: { chatTitle: string | null; chatId: string | null; incognito?: boolean }) => {
     context.current = ctx
   }, [])
 

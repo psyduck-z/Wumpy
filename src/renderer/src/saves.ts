@@ -7,18 +7,30 @@ import { setSkillCommands } from './commands'
  * the transcript, so nothing is kept behind their back and a wrong one can
  * be undone: `/remember clear`, or the file in the skills folder.
  */
-export async function keepSaves(text: string, note: (content: string, error?: boolean) => void): Promise<void> {
+export async function keepSaves(text: string, note: (content: string, error?: boolean) => void, incognito = false): Promise<void> {
   if (!text.includes('<')) return
-  const { remember, skills } = savesIn(text)
-  for (const fact of remember) {
+  const { remember, forget, skills } = savesIn(text)
+  /* An incognito chat leaves memory as it found it: see App.tsx. */
+  if (incognito && (remember.length || forget.length)) {
+    note('Not saved to memory: this is an incognito chat. Leave it (the mask, top right) and say it again to keep it.')
+  }
+  for (const words of incognito ? [] : forget) {
+    const r = await window.wumpy.context.forget(words).catch(() => null)
+    if (!r?.ok) {
+      note(`Couldn't change your memory${r?.why ? `: ${r.why}` : '.'}`, true)
+      continue
+    }
+    note(r.removed.length ? `Forgotten: ${r.removed.map((l) => `“${l}”`).join(', ')}` : `Nothing in your memory mentioned “${words}”.`)
+  }
+  for (const fact of incognito ? [] : remember) {
     const r = await window.wumpy.context.set(fact, true).catch(() => null)
     if (!r?.ok) {
-      note(`Couldn't save that to your notes${r?.why ? `: ${r.why}` : '.'}`, true)
+      note(`Couldn't save that to your memory${r?.why ? `: ${r.why}` : '.'}`, true)
       continue
     }
     note(
-      `Saved to your notes: “${fact}”` +
-        (r.truncated ? ' — they are now longer than what each chat is sent, so the end is cut off. `/remember clear` empties them.' : '')
+      `Saved to memory: “${fact}”` +
+        (r.truncated ? ' — it is now longer than what each chat is sent, so the end is cut off. Trim it in Settings → Memory.' : '')
     )
   }
   for (const skill of skills) {

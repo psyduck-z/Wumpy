@@ -161,7 +161,7 @@ const WRITE_WORDS =
  */
 /** Whether this is something to keep - "remember that...", "from now on", "I prefer". */
 export function asksToKeep(text: string): boolean {
-  return REMEMBER_WORDS.test(text)
+  return REMEMBER_WORDS.test(text) || CORRECTION_WORDS.test(text)
 }
 
 /**
@@ -193,6 +193,14 @@ export function asksToBuild(text: string, built = false): 'make' | 'change' | nu
     return 'change'
   return null
 }
+
+/*
+ * And a correction, which is a standing preference said crossly: "don't
+ * mention the weather", "stop using emojis". Claude keeps those as memory,
+ * and they asked for Wumpy to do the same.
+ */
+const CORRECTION_WORDS =
+  /\b(?:don'?t|do not|never|stop|quit)\s+(?:ever\s+)?(?:mention(?:ing)?|say(?:ing)?|bring(?:ing)? up|talk(?:ing)? about|call(?:ing)? me|us(?:e|ing)|add(?:ing)?|ask(?:ing)? me|tell(?:ing)? me|suggest(?:ing)?|recommend(?:ing)?|put(?:ting)?|writ(?:e|ing)|end(?:ing)? with|start(?:ing)? with)\b/i
 
 const REMEMBER_WORDS =
   /\b(remember|remembers|remembered|remembering|forget|forgets|forgot|memorise|memorize|keep in mind|bear in mind|from now on|going forward|in future|in the future|next time|every time|permanently|persist|preference|preferences|my name is|call me|i prefer|i'd prefer|i always|i never|note that|make a note|keep a note|take note)\b/i
@@ -297,7 +305,7 @@ export function needsFor(messages: readonly Turn[]): Capability[] {
     if (INSTALL_WORDS.test(text)) needs.add('install')
     if (PICTURE_WORDS.test(text)) needs.add('picture')
     if (WRITE_WORDS.test(text)) needs.add('write')
-    if (REMEMBER_WORDS.test(text)) needs.add('remember')
+    if (asksToKeep(text)) needs.add('remember')
     if (AGENT_WORDS.test(text)) needs.add('agents')
   }
 

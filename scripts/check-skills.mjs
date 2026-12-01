@@ -341,13 +341,13 @@ const main = read('src/main/index.ts')
 const chat = read('src/renderer/src/hooks/useChat.ts')
 const assistant = read('src/shared/assistant.ts')
 check('skills reach the facts, from what they said in the chat', /\.\.\.\(skills\?\.forPrompt\(said, lastReplyOf\(messages\)\) \?\? \[\]\)/.test(main) && /m\.role === 'user' && \(!stamped \|\| typeof m\.sentAt === 'number'\)/.test(main), true)
-check('saved when the answer is finished, not before', /if \(written\.current\.id === d\.requestId\) void keepSaves\(written\.current\.text, noteRef\.current\)/.test(chat), true)
-check('and every save is said', /Saved to your notes: /.test(read('src/renderer/src/saves.ts')) && /the skill /.test(read('src/renderer/src/saves.ts')), true)
-check('the model is told how, when it is about remembering', /put <remember>one short fact<\/remember> anywhere in your reply/.test(assistant), true)
-check('never secrets', /never for passwords or keys/.test(assistant), true)
+check('saved when the answer is finished, not before', /if \(written\.current\.id === d\.requestId\) void keepSaves\(written\.current\.text, noteRef\.current, context\.current\.incognito === true\)/.test(chat), true)
+check('and every save is said', /Saved to memory: /.test(read('src/renderer/src/saves.ts')) && /the skill /.test(read('src/renderer/src/saves.ts')), true)
+check('the model is told how, when it is about remembering', /put\s*'?,?\s*'?<remember>one short fact about them<\/remember> in your reply/.test(read('src/shared/memory.ts')), true)
+check('never secrets', /Never passwords or keys/.test(read('src/shared/memory.ts')), true)
 /* "Got it - celsius it is", and nothing kept: the rule far up in the
    instructions was not enough, so it is said again beside the message. */
-check('and reminded beside the message that asks', /\.\.\.\(asksToKeep\(said\[said\.length - 1\] \?\? ''\)/.test(main), true)
+check('and reminded beside the message that asks', /\.\.\.\(!incognito && asksToKeep\(said\[said\.length - 1\] \?\? ''\)/.test(main), true)
 {
   const N = await load('src/shared/needs.ts', 'needs')
   check('"remember that I prefer celsius" asks to keep', N.asksToKeep('remember that I prefer celsius'), true)
