@@ -58,8 +58,10 @@ export function GhostGlyph({ size = 13 }: { size?: number }): React.JSX.Element 
         strokeLinejoin="round"
         strokeLinecap="round"
       />
-      <ellipse cx="6.9" cy="7.4" rx="0.85" ry="1.15" fill="currentColor" />
-      <ellipse cx="10.2" cy="7.4" rx="0.85" ry="1.15" fill="currentColor" />
+      <g className="ghost-eyes">
+        <ellipse cx="6.9" cy="7.4" rx="0.85" ry="1.15" fill="currentColor" />
+        <ellipse cx="10.2" cy="7.4" rx="0.85" ry="1.15" fill="currentColor" />
+      </g>
     </svg>
   )
 }

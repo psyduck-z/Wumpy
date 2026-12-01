@@ -4179,8 +4179,22 @@ input.field {
   0%, 100% { transform: scaleX(1); opacity: 1; }
   50% { transform: scaleX(0.75); opacity: 0.6; }
 }
+/* Its eyes: mostly still, a glance the other way now and then, and a
+   blink. Only on the big ghost, and only a transform, so it costs nothing. */
+.empty-ghost .ghost-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ghost-look 7s ease-in-out 1s infinite;
+}
+@keyframes ghost-look {
+  0%, 30% { transform: none; }
+  36%, 54% { transform: translateX(-1.4px); }
+  60%, 84% { transform: none; }
+  87% { transform: scaleY(0.12); }
+  90%, 100% { transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .empty-ghost, .empty-ghost svg, .empty-ghost::after { animation: none; }
+  .empty-ghost, .empty-ghost svg, .empty-ghost::after, .empty-ghost .ghost-eyes { animation: none; }
 }
 /* The header's ghost while incognito: lit, so it is plain what is on. */
 .panel.is-incognito .header-actions button.is-on {
