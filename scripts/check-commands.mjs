@@ -55,6 +55,35 @@ for (const c of commands) {
 }
 console.log(`ok   ${commands.length} commands, ${seen.size} names, none shadowed`)
 
+/* ---------------------------------------------- the newer everyday ones */
+{
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const CASES = [
+    ['/close', { kind: 'quit' }],
+    ['/hide', { kind: 'quit' }],
+    ['/copy', { kind: 'copy', what: 'answer' }],
+    ['/copy code', { kind: 'copy', what: 'code' }],
+    ['/copy chat', { kind: 'copy', what: 'chat' }],
+    ['/retry', { kind: 'retry' }],
+    ['/again', { kind: 'retry' }],
+    ['/regenerate', { kind: 'retry' }],
+    ['/undo', { kind: 'undo' }],
+    ['/images', { kind: 'images' }],
+    ['/gallery', { kind: 'images' }]
+  ]
+  for (const [line, want] of CASES) {
+    const got = parseCommand(line)?.action ?? parseCommand(line)
+    if (!same(got, want)) fail(`${line} gave ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`)
+  }
+  const odd = parseCommand('/copy banana')
+  if ((odd?.action ?? odd)?.kind !== 'error') fail('/copy with a word it does not know should say how to use it')
+  if (findCommand('image')?.name !== 'image' || findCommand('images')?.name !== 'images')
+    fail('/image draws and /images opens the gallery; neither may swallow the other')
+  for (const name of ['retry', 'undo', 'copy'])
+    if (CLICKABLE.includes(name)) fail(`/${name} changes or copies the chat, and is not for a button in an answer`)
+  console.log(`ok   ${CASES.length} of the everyday commands parse as they should`)
+}
+
 /* ------------------------------- every route to a command finds the same one */
 
 for (const c of commands) {

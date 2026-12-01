@@ -738,6 +738,8 @@ export default function App(): React.JSX.Element {
    * openChat exist in this render.
    */
   const runCommandRef = useRef<(action: CommandAction, raw: string) => Promise<void>>(async () => {})
+  /* Sending as if typed: /retry needs it, and is in runCommand, above onSend. */
+  const onSendRef = useRef<(text: string, images?: Attachment[]) => void>(() => {})
   const openChatRef = useRef<(id: string) => Promise<void>>(async () => {})
   /** What a yes does, for each delete-or-keep question still on screen. */
   const confirms = useRef(new Map<string, () => void>())
@@ -2869,6 +2871,59 @@ function namedControls(shot: Attachment): string[] {
         case 'quit':
           window.wumpy.panel.hide()
           return
+        case 'copy': {
+          const said = chat.messages.filter((m) => !m.local && !m.notice && (m.role === 'user' || m.role === 'assistant'))
+          const last = [...said].reverse().find((m) => m.role === 'assistant' && m.content.trim())
+          let text = ''
+          if (action.what === 'chat') {
+            text = said
+              .filter((m) => m.content.trim())
+              .map((m) => `${m.role === 'user' ? '**You:**' : '**Wumpy:**'} ${m.content.trim()}`)
+              .join('\n\n')
+          } else if (action.what === 'code') {
+            const blocks = [...(last?.content ?? '').matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+            text = blocks.length ? blocks[blocks.length - 1][1].replace(/\n$/, '') : ''
+          } else {
+            text = last?.content.trim() ?? ''
+          }
+          const what = action.what === 'chat' ? 'the chat' : action.what === 'code' ? 'the code' : 'the last answer'
+          if (!text) {
+            chat.note(action.what === 'code' ? 'The last answer has no code block.' : 'Nothing to copy yet.')
+            return
+          }
+          const ok = await copyText(text)
+          chat.note(ok ? `Copied ${what}.` : 'Could not copy it to the clipboard.', !ok)
+          return
+        }
+        case 'retry':
+        case 'undo': {
+          if (streaming) chat.stop()
+          const list = chat.messages
+          let at = -1
+          for (let i = list.length - 1; i >= 0; i--) {
+            const m = list[i]
+            if (m.role === 'user' && !m.local && !m.automatic && !m.notice && !m.aside) {
+              at = i
+              break
+            }
+          }
+          if (at < 0) {
+            chat.note(action.kind === 'retry' ? 'Nothing to ask again yet.' : 'Nothing to undo yet.')
+            return
+          }
+          const asked = list[at]
+          chat.replace(list.slice(0, at))
+          if (action.kind === 'undo') {
+            chat.note('Took the last question and its answer out.')
+            return
+          }
+          /* Through onSend, so a /command or a skill runs again as itself. */
+          onSendRef.current(asked.content, asked.images)
+          return
+        }
+        case 'images':
+          setTab('images')
+          return
         case 'startup': {
           const next = action.on === 'toggle' ? !(settings?.launchAtLogin ?? false) : action.on
           await patch({ launchAtLogin: next })
@@ -3011,7 +3066,7 @@ function namedControls(shot: Attachment): string[] {
           return
       }
     },
-    [chat, listening, liveNotes, newChat, openChat, toggleIncognito, patch, pinned, refreshChats, retitle, settings, startListening, update]
+    [chat, listening, liveNotes, newChat, openChat, toggleIncognito, patch, pinned, refreshChats, retitle, settings, startListening, streaming, update]
   )
 
   const onSend = useCallback(
@@ -3325,7 +3380,6 @@ function namedControls(shot: Attachment): string[] {
    * A frame later, so the turn that just finished has settled its state before
    * the next one starts from it.
    */
-  const onSendRef = useRef(onSend)
   onSendRef.current = onSend
 
   /* A spoken turn (wumpy --voice): the same send as typing, so commands and

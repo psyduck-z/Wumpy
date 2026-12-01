@@ -115,6 +115,14 @@ export type CommandAction =
    */
   | { kind: 'shortcuts' }
   | { kind: 'quit' }
+  /** `/copy` — the last answer; `/copy code` its last code block, `/copy chat` the whole chat. */
+  | { kind: 'copy'; what: 'answer' | 'code' | 'chat' }
+  /** `/retry` — throw the last answer away and ask the same thing again. */
+  | { kind: 'retry' }
+  /** `/undo` — take the last question and its answer out of the chat. */
+  | { kind: 'undo' }
+  /** `/images` — the Images tab, the gallery. */
+  | { kind: 'images' }
   /** `/restart` — restart Wumpy and come back to this chat. */
   | { kind: 'restart' }
   | { kind: 'version' }
@@ -850,7 +858,37 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
   /* Closes the panel, as Esc does - the app goes on in the tray, and the
      tray menu is where it quits. The hint said "Quit Wumpy", which it never
      did. */
-  { name: 'quit', aliases: ['exit'], hint: 'Close the panel, like Esc', run: () => ({ kind: 'quit' }) },
+  { name: 'quit', aliases: ['exit', 'close', 'hide'], hint: 'Close the panel, like Esc', run: () => ({ kind: 'quit' }) },
+  {
+    name: 'copy',
+    hint: 'Copy the last answer; `code` for its last code block, `chat` for the whole chat',
+    arg: 'code|chat',
+    run: (arg) => {
+      const word = arg.trim().toLowerCase()
+      if (!word || /^(answer|last|reply)$/.test(word)) return { kind: 'copy', what: 'answer' }
+      if (/^(code|block|snippet)$/.test(word)) return { kind: 'copy', what: 'code' }
+      if (/^(chat|all|everything|conversation)$/.test(word)) return { kind: 'copy', what: 'chat' }
+      return { kind: 'error', message: 'Usage: `/copy` for the last answer, `/copy code`, `/copy chat`.' }
+    }
+  },
+  {
+    name: 'retry',
+    aliases: ['again', 'regenerate', 'redo'],
+    hint: 'Ask the last question again, for a fresh answer',
+    run: () => ({ kind: 'retry' })
+  },
+  {
+    name: 'undo',
+    aliases: ['unsend'],
+    hint: 'Take the last question and its answer out of the chat',
+    run: () => ({ kind: 'undo' })
+  },
+  {
+    name: 'images',
+    aliases: ['gallery', 'photos'],
+    hint: 'Open the Images tab, your gallery',
+    run: () => ({ kind: 'images' })
+  },
   {
     name: 'restart',
     aliases: ['relaunch', 'reboot'],
@@ -1021,7 +1059,7 @@ export const KEYS: readonly {
   { keys: 'PageUp / PageDown', what: 'Move through the transcript, or a list, a page at a time' },
   { keys: 'Ctrl+Home / Ctrl+End', what: 'Jump to the ends of the transcript, or of a list' },
   { keys: 'Tab', what: 'Switch tabs in a list' },
-  { keys: 'Ctrl+Shift+C', what: 'Copy the last answer' },
+  { keys: 'Ctrl+Shift+C', what: 'Copy the last answer', runs: ['copy'] },
 
   { keys: 'Ctrl+C', what: 'Stop the answer (copies instead if text is selected)' },
   {

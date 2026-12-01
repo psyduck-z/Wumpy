@@ -1032,7 +1032,12 @@ or Enter to accept.
 | `/pin`, `/autohide on\|off` | Keep on top, or hide when you click away |
 | `/compact` | Summarise older turns to free context |
 | `/warm` | Preload this tier's model |
-| `/stop`, `/help`, `/quit` | — |
+| `/copy` `[code\|chat]` | Copy the last answer (`Ctrl+Shift+C`), the last code block in it, or the whole chat as text |
+| `/retry`, `/again` | Throw the last answer away and ask the same thing again |
+| `/undo` | Take the last question and its answer out of the chat |
+| `/images`, `/gallery` | Open the Images tab |
+| `/quit`, `/close`, `/hide` | Close the panel, like Esc; Wumpy goes on in the tray |
+| `/stop`, `/help` | — |
 
 And the prompt wrappers, which reshape the request rather than acting on the app:
 
