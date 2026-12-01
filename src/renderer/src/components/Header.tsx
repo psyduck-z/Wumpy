@@ -46,14 +46,20 @@ function DockGlyph({ dock }: { dock: Dock }): React.JSX.Element {
  * Swept-up wings, a notch for the nose, and slanted eyes for a bit of
  * mischief. Used on the header button and the empty incognito chat.
  */
-export function MaskGlyph({ size = 13 }: { size?: number }): React.JSX.Element {
+/** Wumpy's incognito ghost: a sheet ghost whose hem is the W of the logo. */
+export function GhostGlyph({ size = 13 }: { size?: number }): React.JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" className="ghost-glyph">
       <path
-        fillRule="evenodd"
-        fill="currentColor"
-        d="M1.2 7.6C4 5.9 8.2 6.2 12 8.3c3.8-2.1 8-2.4 10.8-.7.4 4.6-1.9 9.4-6 9.4-2.4 0-3.4-2.3-4.8-2.3s-2.4 2.3-4.8 2.3c-4.1 0-6.4-4.8-6-9.4zM4.4 11.1c1-1.6 3.7-1.9 5.4.2-1.3 1.6-4.1 1.6-5.4-.2zm15.2 0c-1-1.6-3.7-1.9-5.4.2 1.3 1.6 4.1 1.6 5.4-.2z"
+        d="M3 14.2V7.6a5 5 0 0 1 10 0v6.6l-2.5-3L8 14.2l-2.5-3z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
       />
+      <ellipse cx="6.9" cy="7.4" rx="0.85" ry="1.15" fill="currentColor" />
+      <ellipse cx="10.2" cy="7.4" rx="0.85" ry="1.15" fill="currentColor" />
     </svg>
   )
 }
@@ -190,7 +196,7 @@ export function Header({
                 : 'Incognito chat (/incognito) — not saved, and no memory in or out'
             }
           >
-            <MaskGlyph />
+            <GhostGlyph />
           </button>
         )}
         <button type="button" onClick={onShowChats} title="Saved chats (/chats)">

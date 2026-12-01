@@ -142,7 +142,7 @@ import {
   trailLines,
   type Visit
 } from '@shared/circling'
-import { DOCK_CYCLE, Header, MaskGlyph } from './components/Header'
+import { DOCK_CYCLE, Header, GhostGlyph } from './components/Header'
 import { Tabs, type Tab } from './components/Tabs'
 import { SettingsTab } from './components/SettingsTab'
 import { SkillsTab } from './components/SkillsTab'
@@ -4655,13 +4655,13 @@ function Empty({
   if (incognito) {
     return (
       <div className="empty empty-incognito">
-        <span className="empty-mask" aria-hidden="true">
-          <MaskGlyph size={46} />
+        <span className="empty-ghost" aria-hidden="true">
+          <GhostGlyph size={54} />
         </span>
         {!compact && <h1>Incognito chat</h1>}
         <p>
           Not saved, and kept out of your memory: Wumpy doesn&rsquo;t see what it remembers about you, and nothing from
-          here is added. Commands it runs are still in the log. The mask, top right, leaves.
+          here is added. Commands it runs are still in the log. The ghost, top right, leaves.
         </p>
       </div>
     )
