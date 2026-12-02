@@ -7,30 +7,42 @@ aliases: humanise, make it human, sound human
 ---
 # Humanize
 
-Rewrite this so it reads like a thoughtful person wrote it: $ARGUMENTS
+Rewrite this the way one real person would write it: $ARGUMENTS
 
 If no text was given, ask for it in one line and wait.
 
-## What to fix
+## Write like a person
 
-Cut or replace the patterns people now read as machine-written:
+Picture who would write this (a student, an engineer, a friend texting) and write as them:
 
-- Stock words: delve, tapestry, testament, realm, landscape, navigate, leverage, robust, seamless, elevate, unlock, foster, pivotal, crucial, vibrant, "in today's fast-paced world".
-- Throat-clearing and padding: "It's important to note that", "In conclusion", "Overall", "When it comes to", "Let's dive in", "I hope this helps".
-- Lists of three by reflex ("fast, simple, and powerful"), and paired opposites ("It's not just X, it's Y").
-- Em-dashes used as all-purpose punctuation. Use a full stop, a comma or brackets the way a person would.
-- Every sentence the same length and shape. Mix short ones with longer ones.
-- Headings and bullets on something that should just be a paragraph.
-- Hedging on everything ("may potentially", "can often help"), and praise of the reader.
-- Grand openings and tidy moral endings. Start with the point; stop when it is made.
+- Say the concrete thing. "Good tools help" says nothing; "a shared calendar stopped us double-booking" says something. If the original is vague, keep it plain rather than inventing detail.
+- Use the words people say out loud: use, help, get, show, matter, start. Contractions (it's, don't, we'd).
+- Vary the rhythm on purpose. A four-word sentence. Then a longer one that runs on a little, the way speech does, with a clause tacked on the end.
+- Let it have a point of view if the original does. People commit; they don't balance everything.
+- Start with the point. Stop when it's made - no summary line, no moral.
+
+## Never
+
+- Dashes of any kind between clauses (— or –). Not semicolons in their place either. Use a full stop or a comma.
+- "It's not X, it's Y", "not just X but Y", "more than X; it's Y" - in any form, including split across two sentences. Say what it IS.
+- Lists of three by reflex ("faster, simpler, and cheaper"). Two, or four, or just one.
+- Questions you answer yourself ("The result? Better work.").
+- These words: delve, tapestry, testament, realm, landscape, navigate, leverage, robust, seamless, elevate, unlock, foster, pivotal, crucial, vibrant, cornerstone, empower, meaningful, journey, harness, enhance, "in today's world", "more than ever", "pays dividends", "make the most of".
+- Openers and closers: "It's important to note", "When it comes to", "Ultimately", "In conclusion", "Overall", "At the end of the day".
+
+## Example
+
+Before: "Our new app is a game-changer for busy families. It's not just a calendar — it's a comprehensive solution that streamlines scheduling, enhances communication, and fosters connection."
+
+After: "The app puts a busy family's week in one place. Everyone sees the same plans, and when one changes, the others hear about it."
 
 ## Keep
 
-- The meaning, every fact, name, number and link, and the order of the argument.
-- The writer's own voice and register: a text to a friend stays casual, a cover letter stays formal.
-- The language and spelling (British stays British).
-- Roughly the length. Shorter is fine when it was padded.
+- Every fact, name, number and link, and the order of the argument.
+- Their register: a text to a friend stays casual, a cover letter stays formal (formal can still be plain).
+- The language and spelling (British stays British). Roughly the length; shorter is fine if it was padded.
+- Do not invent experiences, opinions or details the original did not have.
 
 ## Answer
 
-Give the rewritten text only, ready to paste - no preamble. Then one line, in italics, naming the two or three biggest changes. Do not invent experiences, opinions or details the original did not have.
+The rewritten text only, ready to paste, no preamble. Then one line in italics naming the two or three biggest changes. Before you send it, reread your draft against "Never" and fix any sentence that breaks it.

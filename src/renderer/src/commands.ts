@@ -123,6 +123,8 @@ export type CommandAction =
   | { kind: 'undo' }
   /** `/images` — the Images tab, the gallery. */
   | { kind: 'images' }
+  /** `/remind <when> <what>`, bare for the list, `/remind cancel <n|all>`. */
+  | { kind: 'remind'; what: 'list' | 'add' | 'cancel'; body: string }
   /** `/restart` — restart Wumpy and come back to this chat. */
   | { kind: 'restart' }
   | { kind: 'version' }
@@ -882,6 +884,19 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
     aliases: ['unsend'],
     hint: 'Take the last question and its answer out of the chat',
     run: () => ({ kind: 'undo' })
+  },
+  {
+    name: 'remind',
+    aliases: ['reminder', 'reminders', 'timer'],
+    hint: 'Remind you later: `/remind 20m check the oven`, `/remind 6pm call mum`; bare lists them',
+    arg: 'when what',
+    run: (arg) => {
+      const body = arg.trim()
+      if (!body || /^(list|show|all)$/i.test(body)) return { kind: 'remind', what: 'list', body: '' }
+      const cancel = /^(?:cancel|clear|delete|remove|stop)\b\s*(.*)$/i.exec(body)
+      if (cancel) return { kind: 'remind', what: 'cancel', body: cancel[1].trim() || 'all' }
+      return { kind: 'remind', what: 'add', body }
+    }
   },
   {
     name: 'images',

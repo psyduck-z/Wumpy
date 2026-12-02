@@ -15,8 +15,9 @@ If no work was given, ask for it. If the task, level or rubric is not given, ask
 
 1. Read the task first, then the whole piece, before judging any part.
 2. Mark against the rubric if there is one. If not, use: answers the question; argument and structure; evidence and examples; analysis (why, not just what); clarity and style; accuracy (facts, spelling, references).
-3. For each criterion: a mark or band, and one line quoting or pointing to the part that earned it.
-4. Find the three changes that would raise the grade most. Be specific: which paragraph, what is missing, what to do.
+3. For each criterion: a mark or band, and one line quoting or pointing to the part that earned it. Split the total they asked for across the criteria (out of 20 with six criteria: 4+4+3+3+3+3), so the criterion marks ADD UP to the grade. Check the sum before you write the grade.
+4. Calibrate against the best answer a strong student at that level would write. Missing whole parts of what the task needs (no quotations in an English essay, no working in maths, a few sentences where a page is expected) caps the grade at about a third, however clear the sentences are.
+5. Find the three changes that would raise the grade most. Be specific: which paragraph, what is missing, what to do.
 
 ## Answer
 

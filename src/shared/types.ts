@@ -1148,6 +1148,13 @@ export const IPC = {
   galleryUse: 'gallery:use',
   /** main -> panel: pictures came or went because of another device. */
   galleryChanged: 'gallery:changed',
+  /** Reminders (main/reminders.ts): the list, one added, one cancelled ('all' for all). */
+  remindersList: 'reminders:list',
+  remindersAdd: 'reminders:add',
+  remindersCancel: 'reminders:cancel',
+  /** main -> panel: one is due now, and the list changed because one fired. */
+  reminderDue: 'reminders:due',
+  remindersChanged: 'reminders:changed',
   /**
    * A line from a listening session, straight into wumpy.log.
    *

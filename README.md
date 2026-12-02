@@ -713,6 +713,8 @@ arrives.
 
 ## Chats and context
 
+**Editing what you sent.** Hover over one of your messages and press **Edit**: change it, press Enter, and everything after it is replaced by a fresh answer to the new version (Esc cancels). `/retry` asks the last one again unchanged; `/undo` takes it out.
+
 **Everything auto-saves.** Conversations persist as they happen, one JSON file
 each under `%APPDATA%\Wumpy\chats`. There is no save command because there is
 nothing to save.
@@ -801,7 +803,7 @@ the rule that stops each one. The sources are the `SKILL.md` files in
 | --- | --- |
 | `/grill <plan>` | Relentless questions, one at a time, each with a recommended answer, until every branch of the plan is settled |
 | `/eli5 <topic>` | Explained as if to a five-year-old: one idea, one everyday comparison, no jargon |
-| `/humanize <text>` | Rewritten so it reads like a person wrote it, without the tells of AI writing |
+| `/humanize <text>` | Rewritten so it reads like a person wrote it, without the tells of AI writing. The rewrite is then checked in code for them (dashes, "not just X, it's Y", stock words like *leverage*, filler, every sentence the same length); any left are named and it is rewritten once more |
 | `/skill-creator <what>` | Makes a new skill with you: a few questions, then the SKILL.md, saved as a command (`/skills new` uses it). It refuses to save one with nothing specific in it |
 | `/device-status <what>` | Charging (not just plugged in), Bluetooth, Wi-Fi, uptime, disk and memory, each from one exact command for Linux or Windows, read correctly |
 | `/html-game <game>` | A one-file game in Downloads that moves on the keys, runs at the same speed on a 120 Hz screen, never runs out of level, and restarts on R. Every speed is in one CONFIG block |
@@ -1035,6 +1037,7 @@ or Enter to accept.
 | `/copy` `[code\|chat]` | Copy the last answer (`Ctrl+Shift+C`), the last code block in it, or the whole chat as text |
 | `/retry`, `/again` | Throw the last answer away and ask the same thing again |
 | `/undo` | Take the last question and its answer out of the chat |
+| `/remind` `<when> <what>` | A reminder: `/remind 20m check the oven`, `/remind 6pm call mum`, `/remind tomorrow 9am standup`. Or just say it: "remind me in 20 minutes to check the oven" is set at once, without asking the model. It comes as a desktop notification and a line in the chat, even with the panel closed; one missed while Wumpy was off comes when it next starts, marked late. Bare, it lists them; `/remind cancel 2`, `/remind cancel all` |
 | `/images`, `/gallery` | Open the Images tab |
 | `/quit`, `/close`, `/hide` | Close the panel, like Esc; Wumpy goes on in the tray |
 | `/stop`, `/help` | — |

@@ -130,6 +130,14 @@ import { withoutOldFiles } from '@shared/wire'
 import { journalLines, journalSpeech, type JournalView } from '@shared/journal'
 import { DEFAULT_RUNS, freshLatencies, probeLines } from '@shared/probe'
 import { copyText } from './copy'
+import { parseReminder, reminderAsk, whenLabel } from '@shared/reminders'
+import { aiTells, rewrittenPart, tellsNote } from '@shared/aitells'
+import { withoutKept } from '@shared/kept'
+
+/** The automatic message a humanize check sends, and how its rounds are counted. */
+const HUMAN_CHECK = 'Checked the rewrite:'
+/** Asking for humanize in words rather than by command: the skill's own triggers. */
+const HUMANIZE_ASK = /\b(humani[sz]e|sound (more|less) (human|like (an )?ai)|less robotic|make (it|this) (sound )?human)\b/i
 import { Toast } from './components/Toast'
 import { forgetActions, record } from './ledger'
 import { matchIntent } from './intents'
@@ -740,6 +748,11 @@ export default function App(): React.JSX.Element {
   const runCommandRef = useRef<(action: CommandAction, raw: string) => Promise<void>>(async () => {})
   /* Sending as if typed: /retry needs it, and is in runCommand, above onSend. */
   const onSendRef = useRef<(text: string, images?: Attachment[]) => void>(() => {})
+  /* An edited message of theirs: the chat back to just before it, then sent
+     as if typed. Through a ref so the callback is stable and the memoised
+     messages do not all re-render on every token. */
+  const editRef = useRef<(id: string, text: string) => void>(() => {})
+  const editMessage = useCallback((id: string, text: string) => editRef.current(id, text), [])
   const openChatRef = useRef<(id: string) => Promise<void>>(async () => {})
   /** What a yes does, for each delete-or-keep question still on screen. */
   const confirms = useRef(new Map<string, () => void>())
@@ -816,6 +829,40 @@ export default function App(): React.JSX.Element {
   const runSearch = useCallback((query: string) => window.wumpy.search.run(query), [])
 
   /** Hands search results back so the model can answer from them. */
+  /**
+   * Search results go back together, one hand-back per answer.
+   *
+   * Each search card used to send its own results the moment they came. An
+   * answer with three searches in it - a fact-check, say - got the first
+   * one's results back as a new turn, and the other two were refused because
+   * that turn was already running: lost. The model, told nothing about them,
+   * searched again, and finished with "can't tell yet: the results haven't
+   * come back". So results wait here until every search in the answer that
+   * asked for them is in (or none has come for a few seconds), then go as one.
+   */
+  const searchBatch = useRef<{ id: string; want: number; parts: string[]; queries: string[]; timer: number | null } | null>(null)
+  const flushSearches = useCallback(() => {
+    const batch = searchBatch.current
+    searchBatch.current = null
+    if (!batch?.parts.length) return
+    if (batch.timer !== null) window.clearTimeout(batch.timer)
+    const text = [
+      ...batch.parts,
+      batch.parts.length > 1 ? `That is all ${batch.parts.length} searches.` : '',
+      'Answer the original question from these. Cite the sources you used.'
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    const shown = `Searched: ${batch.queries.join(' · ')}`
+    const go = (tries: number): void => {
+      if (chatRef.current.send(text, shown, undefined, true)) return
+      /* A turn still running (the one that asked is finishing): try again
+         shortly rather than drop them, which was the whole bug. */
+      if (tries > 0) window.setTimeout(() => go(tries - 1), 400)
+      else chatRef.current.notice(text)
+    }
+    go(50)
+  }, [])
   const onSearchResults = useCallback(
     async (query: string, results: SearchResult[], provider: string, error?: string) => {
       if (!error) record('search', query)
@@ -826,22 +873,23 @@ export default function App(): React.JSX.Element {
             .map((r, i) => [`${i + 1}. ${r.title}`, `   ${r.url}`, `   ${r.snippet}`].join('\n'))
             .join('\n')
       chatRef.current.notify(searchedLine(query))
+      /* Which answer asked: the newest one with this query in a search block. */
+      const asker = [...chatRef.current.messages]
+        .reverse()
+        .find((m) => m.role === 'assistant' && m.content.includes('wumpy-search') && m.content.includes(query))
+      const id = asker?.id ?? 'unknown'
+      const want = asker ? (asker.content.match(/```wumpy-search/g) ?? []).length : 1
+      if (searchBatch.current && searchBatch.current.id !== id) flushSearches()
+      const batch = (searchBatch.current ??= { id, want, parts: [], queries: [], timer: null })
       /* Sent and not shown, for the same reason as a command's output: the
          user did not type "Searched: pacific midnight", Wumpy did. */
-      chatRef.current.send(
-        [
-          `Results for "${query}" (via ${provider}):`,
-          '',
-          body,
-          '',
-          'Answer the original question from these. Cite the sources you used.'
-        ].join('\n'),
-        `Searched: ${query}`,
-        undefined,
-        true
-      )
+      batch.parts.push([`Results for "${query}" (via ${provider}):`, '', body].join('\n'))
+      batch.queries.push(query)
+      if (batch.timer !== null) window.clearTimeout(batch.timer)
+      if (batch.parts.length >= batch.want) flushSearches()
+      else batch.timer = window.setTimeout(flushSearches, 8000)
     },
-    [makeRoom]
+    [flushSearches, makeRoom]
   )
 
   /* ----------------------------------------------------------- the screen */
@@ -1893,6 +1941,39 @@ function namedControls(shot: Attachment): string[] {
     })
   }, [])
 
+  /* -------------------------------------------------------------- reminders */
+
+  /**
+   * Set one from "20m check the oven" or "at 6 to call mum" (@shared/reminders).
+   * False when no time could be read and it was not typed as /remind - then
+   * the line goes to the model as an ordinary message instead.
+   */
+  const addReminder = useCallback(
+    async (body: string, typed: boolean): Promise<boolean> => {
+      const read = parseReminder(body)
+      if (!read) {
+        if (typed)
+          chat.note('When, and what? For example `/remind 20m check the oven`, `/remind 6pm call mum`, `/remind tomorrow 9am standup`.', true)
+        return typed
+      }
+      const saved = await window.wumpy.reminders.add(read.at, read.text)
+      if ('error' in saved) chat.note(`No reminder set: ${saved.error}`, true)
+      else chat.note(`⏰ I'll remind you ${whenLabel(saved.at)}: ${saved.text}. \`/remind\` lists them.`)
+      return true
+    },
+    [chat]
+  )
+
+  /* Due now: the desktop notification came from main; this is the line in the
+     chat, so it is still there when they look. */
+  useEffect(
+    () =>
+      window.wumpy.reminders.onDue((r) => {
+        chatRef.current.note(`⏰ **Reminder:** ${r.text}${r.late ? ` (it was due ${whenLabel(r.at)}, while Wumpy was closed)` : ''}`)
+      }),
+    []
+  )
+
   /* --------------------------------------------------------------- commands */
 
   const runCommand = useCallback(
@@ -2917,13 +2998,40 @@ function namedControls(shot: Attachment): string[] {
             chat.note('Took the last question and its answer out.')
             return
           }
-          /* Through onSend, so a /command or a skill runs again as itself. */
-          onSendRef.current(asked.content, asked.images)
+          /* Through onSend, so a /command or a skill runs again as itself -
+             after the stop has rendered, or onSend still sees an answer
+             running and queues it behind one that is gone. */
+          if (streaming) setTimeout(() => onSendRef.current(asked.content, asked.images), 80)
+          else onSendRef.current(asked.content, asked.images)
           return
         }
         case 'images':
           setTab('images')
           return
+        case 'remind': {
+          const list = await window.wumpy.reminders.list()
+          if (action.what === 'list') {
+            chat.note(
+              list.length
+                ? ['**Reminders**', '', ...list.map((r, i) => `${i + 1}. ${r.text} — ${whenLabel(r.at)}`), '', '`/remind cancel 2` cancels one, `/remind cancel all` the lot.'].join('\n')
+                : 'No reminders. Try `/remind 20m check the oven`, or just say "remind me at 6 to call mum".'
+            )
+            return
+          }
+          if (action.what === 'cancel') {
+            const n = Number(action.body)
+            const one = action.body === 'all' ? null : Number.isInteger(n) ? list[n - 1] : list.find((r) => r.text.toLowerCase().includes(action.body.toLowerCase()))
+            if (action.body !== 'all' && !one) {
+              chat.note(list.length ? `No reminder matches “${action.body}”. \`/remind\` lists them.` : 'No reminders to cancel.', true)
+              return
+            }
+            const gone = await window.wumpy.reminders.cancel(one ? one.id : 'all')
+            chat.note(one ? `Cancelled: ${one.text}.` : gone ? `Cancelled all ${gone} reminder${gone === 1 ? '' : 's'}.` : 'No reminders to cancel.')
+            return
+          }
+          await addReminder(action.body, true)
+          return
+        }
         case 'startup': {
           const next = action.on === 'toggle' ? !(settings?.launchAtLogin ?? false) : action.on
           await patch({ launchAtLogin: next })
@@ -3066,7 +3174,7 @@ function namedControls(shot: Attachment): string[] {
           return
       }
     },
-    [chat, listening, liveNotes, newChat, openChat, toggleIncognito, patch, pinned, refreshChats, retitle, settings, startListening, streaming, update]
+    [addReminder, chat, listening, liveNotes, newChat, openChat, toggleIncognito, patch, pinned, refreshChats, retitle, settings, startListening, streaming, update]
   )
 
   const onSend = useCallback(
@@ -3086,6 +3194,15 @@ function namedControls(shot: Attachment): string[] {
       // may itself set one, or take one back. See @shared/deadline.
       deadline.halt(false)
       heardDeadline(text)
+
+      /* "Remind me in 20 minutes to check the oven": set here, at once, with
+         no model in the way - the time is the part that must not be guessed.
+         Only when the time reads cleanly; otherwise the model hears it. */
+      const remindBody = images?.length ? null : reminderAsk(text)
+      if (remindBody !== null && parseReminder(remindBody)) {
+        void addReminder(remindBody, false)
+        return
+      }
 
       // Something said while the model is still writing. /also is for when the
       // answer is going the right way and you have one more fact to add: the
@@ -3198,7 +3315,7 @@ function namedControls(shot: Attachment): string[] {
 
       chat.send(text, undefined, images)
     },
-    [chat, compactHistory, listening, runCommand, settings, streaming, usage.used]
+    [addReminder, chat, compactHistory, listening, runCommand, settings, streaming, usage.used]
   )
 
   runCommandRef.current = runCommand
@@ -3381,6 +3498,13 @@ function namedControls(shot: Attachment): string[] {
    * the next one starts from it.
    */
   onSendRef.current = onSend
+  editRef.current = (id, text) => {
+    const at = chat.messages.findIndex((m) => m.id === id)
+    if (at < 0) return
+    const was = chat.messages[at]
+    chat.replace(chat.messages.slice(0, at))
+    onSend(text, was.images)
+  }
 
   /* A spoken turn (wumpy --voice): the same send as typing, so commands and
      intents work by voice; see hooks/useVoiceTurn. */
@@ -3616,6 +3740,43 @@ function namedControls(shot: Attachment): string[] {
    * than continuously. Scrolling up during the answer still detaches, and
    * stays detached until the next one.
    */
+  /**
+   * A humanized rewrite, checked before it is left to stand (@shared/aitells).
+   *
+   * "humanizer still writes AI texts": the skill named every tell and the
+   * model wrote half of them back. When a humanize answer ends, the code
+   * looks for them; any left go back once, by name, and the second answer
+   * is reported on rather than sent round again.
+   */
+  const humanCheckEdge = useRef(false)
+  useEffect(() => {
+    const ended = humanCheckEdge.current && !streaming
+    humanCheckEdge.current = streaming
+    if (!ended) return
+    const list = chatRef.current.messages
+    const asked = list.findLastIndex((m) => m.role === 'user' && !m.automatic && !m.local)
+    if (asked < 0) return
+    const said = list[asked].content
+    const humanize = /^\s*\/(humani[sz]e|human)\b/i.exec(said) || HUMANIZE_ASK.test(said)
+    if (!humanize) return
+    const after = list.slice(asked + 1)
+    const answer = [...after].reverse().find((m) => m.role === 'assistant' && !m.local && !m.error && m.content.trim())
+    if (!answer) return
+    const original = said.replace(/^\s*\/\S+\s*/, '')
+    const tells = aiTells(rewrittenPart(withoutKept(answer.content)), original)
+    const rounds = after.filter((m) => m.automatic && m.content.startsWith(HUMAN_CHECK)).length
+    if (!tells.length) {
+      chatRef.current.notify(rounds ? 'Checked the rewrite again: no AI tells left' : 'Checked the rewrite: no AI tells')
+      return
+    }
+    if (rounds >= 1) {
+      chatRef.current.notify(`Checked the rewrite again: still ${tells.map((t) => t.what).join(', ')}`)
+      return
+    }
+    const shown = `${HUMAN_CHECK} ${tells.length} AI tell${tells.length === 1 ? '' : 's'} left (${tells.map((t) => t.what).join(', ')}), so it is being rewritten`
+    if (!chatRef.current.send(tellsNote(tells), shown, undefined, true)) chatRef.current.notice(tellsNote(tells))
+  }, [streaming])
+
   const wasStreaming = useRef(false)
   useEffect(() => {
     if (streaming && !wasStreaming.current) {
@@ -4554,6 +4715,7 @@ function namedControls(shot: Attachment): string[] {
                   onCommand={runNamedCommand}
                   onAppCommand={runApprovedCommand}
                   looseFences={looseFences}
+                  onEdit={!streaming && m.role === 'user' && !m.local && !m.automatic && !m.notice && !m.aside ? editMessage : undefined}
                 />
               )
             })

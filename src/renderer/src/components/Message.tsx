@@ -55,7 +55,8 @@ export const Message = memo(function Message({
   searchEngine,
   onCommand,
   onAppCommand,
-  looseFences
+  looseFences,
+  onEdit
 }: {
   message: ChatMessage
   streaming: boolean
@@ -105,9 +106,16 @@ export const Message = memo(function Message({
     provider: string,
     error?: string
   ) => void
+  /**
+   * Their own message, changed and sent again: everything after it goes and
+   * the edited one is asked in its place. Only on what they typed.
+   */
+  onEdit?: (messageId: string, text: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(showReasoning)
   const [copied, setCopied] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
   const isUser = message.role === 'user'
 
   /* The model's private note (see @shared/kept) is for the model alone. */
@@ -206,6 +214,46 @@ export const Message = memo(function Message({
     )
   }
 
+  if (isUser && editing && onEdit) {
+    const send = (): void => {
+      const text = draft.trim()
+      if (!text && !message.images?.length) return
+      setEditing(false)
+      if (text !== message.content.trim()) onEdit(message.id, text)
+    }
+    return (
+      <div className="msg msg-user is-editing">
+        <textarea
+          className="msg-edit"
+          value={draft}
+          autoFocus
+          rows={Math.min(10, Math.max(2, draft.split('\n').length))}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.currentTarget.setSelectionRange(draft.length, draft.length)}
+          onKeyDown={(e) => {
+            /* Their keys while editing: Esc must not also close the panel. */
+            e.stopPropagation()
+            if (e.key === 'Escape') setEditing(false)
+            else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              send()
+            }
+          }}
+          aria-label="Edit your message"
+        />
+        <div className="msg-edit-actions">
+          <span>What came after this is replaced.</span>
+          <button type="button" className="btn btn-quiet" onClick={() => setEditing(false)}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-accent" onClick={send}>
+            Send
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (isUser) {
     return (
       <div className="msg msg-user">
@@ -213,9 +261,23 @@ export const Message = memo(function Message({
             answer: the only Copy button was the answer's, and it sat at the
             answer's top-right corner - right under their own message. */}
         {message.content.trim() && (
-          <button type="button" className="msg-copy msg-copy-user" onClick={copy} title="Copy what you wrote">
-            {copied ? 'Copied' : 'Copy'}
-          </button>
+          <span className="msg-copy msg-copy-user msg-user-tools">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(message.content)
+                  setEditing(true)
+                }}
+                title="Change this and ask again"
+              >
+                Edit
+              </button>
+            )}
+            <button type="button" onClick={copy} title="Copy what you wrote">
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </span>
         )}
         {/* Above the text, the way they were above the box when it was sent.
             A message can be an image and nothing else. */}

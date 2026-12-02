@@ -1,5 +1,7 @@
 import { deadlineFact, deadlineIn } from '@shared/deadline'
-import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, safeStorage, session, shell, Tray } from 'electron'
+import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, Notification, safeStorage, session, shell, Tray } from 'electron'
+import { Reminders } from './reminders'
+import { whenLabel } from '@shared/reminders'
 import { cpus, homedir, hostname, release as osRelease, version as osVersion } from 'node:os'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
@@ -2545,6 +2547,36 @@ function registerIpc(): void {
     }
     return { ok: false, message: 'Not something a picture can do.' }
   })
+  /* Reminders: kept here so they fire with the panel hidden, or after a
+     restart (main/reminders.ts). A desktop notification, and a line in the
+     chat for when they next look. */
+  const reminders = new Reminders(
+    app.getPath('userData'),
+    (r) => {
+      const late = r.late ? ` (it was due ${whenLabel(r.at)})` : ''
+      console.log(`[wumpy] reminder: ${r.text}${late}`)
+      try {
+        if (Notification.isSupported()) {
+          const note = new Notification({ title: 'Wumpy reminder', body: `${r.text}${late}`, urgency: 'critical' })
+          note.on('click', () => panel?.show('a reminder was clicked'))
+          note.show()
+        }
+      } catch (err) {
+        console.warn('[wumpy] reminder notification failed:', err)
+      }
+      panel?.send(IPC.reminderDue, r)
+    },
+    () => panel?.send(IPC.remindersChanged, null)
+  )
+  ipcMain.handle(IPC.remindersList, () => reminders.all())
+  ipcMain.handle(IPC.remindersAdd, (_e, req: { at?: unknown; text?: unknown }) =>
+    reminders.add(Number(req?.at), String(req?.text ?? ''))
+  )
+  ipcMain.handle(IPC.remindersCancel, (_e, id: unknown) => reminders.cancel(String(id ?? '')))
+  /* After the panel has had a moment to load, so a late one also reaches the chat. */
+  setTimeout(() => reminders.start(), 4000)
+  app.on('before-quit', () => reminders.stop())
+
   ipcMain.handle(IPC.galleryList, () => gallery.list())
   ipcMain.handle(IPC.galleryFull, (_e, id: unknown) => gallery.full(String(id ?? '')))
   ipcMain.handle(IPC.galleryUse, async (_e, req: { id?: unknown; how?: unknown }) => {

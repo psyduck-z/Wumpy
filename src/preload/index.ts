@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ReflectReview } from '@shared/reflect'
+import type { Reminder } from '@shared/reminders'
 import { IPC } from '@shared/types'
 import type { LinkCheck } from '@shared/links'
 import type { ProbeResult } from '@shared/probe'
@@ -149,6 +150,15 @@ const api = {
     shown: (key: string): Promise<ImageResult | null> => ipcRenderer.invoke(IPC.imageShown, key),
     use: (key: string, how: 'open' | 'folder' | 'copy' | 'download' | 'gallery'): Promise<{ ok: boolean; message: string; path?: string }> =>
       ipcRenderer.invoke(IPC.imageUse, { key, how })
+  },
+  reminders: {
+    list: (): Promise<Reminder[]> => ipcRenderer.invoke(IPC.remindersList),
+    add: (at: number, text: string): Promise<Reminder | { error: string }> =>
+      ipcRenderer.invoke(IPC.remindersAdd, { at, text }),
+    /** By id, or 'all'; how many went. */
+    cancel: (id: string): Promise<number> => ipcRenderer.invoke(IPC.remindersCancel, id),
+    onDue: (cb: (r: Reminder & { late: boolean }) => void) => on<Reminder & { late: boolean }>(IPC.reminderDue, cb),
+    onChanged: (cb: () => void) => on<null>(IPC.remindersChanged, () => cb())
   },
   gallery: {
     /** Every kept picture, newest first, with thumbnails. */

@@ -19,7 +19,7 @@ If no text was given, ask for it in one line.
    - **Doubtful** - partly right, out of date, missing context, or stretched.
    - **False** - you are confident it is wrong; give the correct version.
    - **Can't tell** - too recent, too local, or too specific to know.
-3. If you can look things up, look up the doubtful and can't-tell ones before rating them, and say where the answer came from. If you cannot, say exactly what to search for.
+3. If you can search, search the doubtful and can't-tell ones FIRST: a message with only the search blocks and nothing after them - no table, no ratings. You rate them in the next message, once the results are back, and say which source settled each. Claims you are sure of need no search. If you cannot search, say exactly what to look up.
 4. Watch for numbers that change over time (prices, populations, records, who holds a job) and anything after your knowledge ends: rate those can't tell unless checked, and say the date your knowledge runs to.
 
 ## Answer

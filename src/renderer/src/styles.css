@@ -851,6 +851,57 @@ input.field {
   top: 2px;
 }
 
+/* Edit and Copy on their own message: one chip, two words. */
+.msg-user-tools {
+  display: flex;
+  gap: 2px;
+  padding: 0;
+}
+.msg-user-tools button {
+  padding: 2px 7px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.msg-user-tools button:hover {
+  color: rgb(var(--text));
+}
+.msg-user-tools button + button {
+  border-left: 1px solid rgb(var(--line));
+}
+.msg-user-tools:hover {
+  color: rgb(var(--muted));
+}
+.msg-user.is-editing {
+  align-items: stretch;
+  gap: 6px;
+}
+.msg-edit {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 11px;
+  border: 1px solid rgb(var(--accent) / 0.6);
+  border-radius: 12px 12px 4px 12px;
+  background: rgb(var(--blue-soft));
+  color: rgb(var(--text));
+  font: inherit;
+  line-height: 1.45;
+  outline: none;
+}
+.msg-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 11px;
+  color: rgb(var(--muted));
+}
+.msg-edit-actions span {
+  margin-right: auto;
+}
+
 /*
  * Reflow as text streams in can make the whole block appear to twitch. Letting
  * the body ease its own height keeps long answers from snapping as list items

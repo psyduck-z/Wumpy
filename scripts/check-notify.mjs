@@ -342,7 +342,8 @@ ok(
 )
 ok('a run says so in the transcript', /notify\(ranLine\(result\)\)/.test(app))
 ok('a search too', /notify\(searchedLine\(query\)\)/.test(app))
-ok('and the results are sent the same way', /`Searched: \$\{query\}`,\s*undefined,\s*true/.test(app))
+/* Together now, one hand-back per answer's searches (see searchBatch). */
+ok('and the results are sent the same way', /const shown = `Searched: \$\{batch\.queries\.join\(' · '\)\}`/.test(app) && /send\(text, shown, undefined, true\)/.test(app))
 ok('a plan of clicks too', /notify\(desktopLine\(result\)\)/.test(app))
 ok('a write, a link and a screenshot as well', /notify\(wroteLine\(result\)\)/.test(app) && /notify\(openedLine\(result\)\)/.test(app) && /notify\(screenLine\(\)\)/.test(app))
 /* Every receipt goes through the same door, so none of them can quietly stop
