@@ -958,5 +958,25 @@ check('four bad edits give up the way every other end does', /if \(badEdits >= 4
   check('a syntax error is placed to the column, compiled and never run', /new Script\(code, \{ filename: 'page\.js' \}\)/.test(pc) && pc.includes('syntaxIn(html, result.errors)'), true)
 }
 
+/* Numbers gone NaN: a Crossy Road whose reset() called loop() with no
+   timestamp drew no cars and never moved, and the check said "no errors". */
+{
+  const src = 'let state = null;\nconst CONFIG = { tile: 40 };\nvar grace = 0;\n  let inner = 1;\nfunction loop(now) {}'
+  check('the names a page declares at the top', PC.topLevelNames(src), ['state', 'CONFIG', 'grace'])
+  const { runInNewContext } = await import('node:vm')
+  const world = { state: { px: NaN, py: 940, rows: [{ objs: [{ x: NaN }, { x: 3 }] }] }, grace: NaN, CONFIG: { tile: 40 } }
+  const ctx = { ...world, ArrayBuffer, Number, Object, Array, Set }
+  ctx.eval = (code) => runInNewContext(code, ctx)
+  const found = runInNewContext(PC.nanJs(['state', 'grace', 'CONFIG', 'missing']), ctx)
+  check('the scan finds every NaN, by path', found, ['state.px', 'state.rows[0].objs[0].x', 'grace'])
+  check('and says what usually causes it', /requestAnimationFrame\(loop\)/.test(PC.nanLine(found)), true)
+  const ok = { ...world, state: { px: 0, py: 940, rows: [] }, grace: 1 }
+  const okCtx = { ...ok, ArrayBuffer, Number, Object, Array, Set }
+  okCtx.eval = (code) => runInNewContext(code, okCtx)
+  check('a working game has none', runInNewContext(PC.nanJs(['state', 'grace']), okCtx), [])
+  check('the page check runs it after play', /errors\.push\(nanLine\(nan\)\)/.test(read('src/main/pagecheck.ts')), true)
+  check('and finds a player kept as state.px / state.py', /\|p\[xy\]\)\$/.test(read('src/shared/pagecheck.ts')), true)
+}
+
 console.log(failed ? `\n${failed} FAILED of the agent checks` : '\nall agent checks correct')
 process.exit(failed ? 1 : 0)

@@ -84,7 +84,9 @@ export const LOOK_JS = `(() => {
     /* Or flat in it: playerX, playerY, chickenRow. */
     if (!seen.player) {
       const flat = {}
-      for (const k in b) if (/^(?:player|chicken|frog|hero|pacman|pac)(?:x|y|row|col)$/i.test(k) && typeof b[k] === 'number') flat[k] = b[k]
+      /* px, py too: a Crossy Road kept its chicken as state.px / state.py, was
+         never found, and its frozen player went unreported. */
+      for (const k in b) if (/^(?:(?:player|chicken|frog|hero|pacman|pac)(?:x|y|row|col)|p[xy])$/i.test(k) && typeof b[k] === 'number') flat[k] = b[k]
       if (Object.keys(flat).length) seen.player = flat
     }
     if (seen.score === undefined && typeof b.score === 'number') seen.score = b.score
@@ -842,4 +844,60 @@ export function nestedFunction(source: string, errors: readonly string[]): strin
     )
   }
   return null
+}
+
+/**
+ * The names a page's scripts declare at the top level - `let state`,
+ * `const CONFIG`, `function loop` is left out - for the NaN scan below. Read
+ * off the source because a page's `let` and `const` are not on `window` and
+ * cannot be listed from inside it.
+ */
+export function topLevelNames(source: string): string[] {
+  const names = new Set<string>()
+  for (const m of source.matchAll(/^(?:let|const|var)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1])
+  return [...names].slice(0, 80)
+}
+
+/**
+ * Where the game's numbers have gone NaN: "state.px", "state.rows[2].objs[0].x".
+ *
+ * Measured: a Crossy Road whose reset() called loop() with no timestamp had a
+ * first time step of NaN, and from then on every car's x and the player's
+ * hop were NaN - no cars on screen, a player that never moved - while the
+ * check reported "no errors", because nothing threw. A NaN is not an error to
+ * the page. It is the commonest way for a game to look drawn and be dead.
+ */
+export function nanJs(names: readonly string[]): string {
+  return `(() => {
+  const found = []
+  const seen = new Set()
+  let budget = 4000
+  const walk = (v, path, depth) => {
+    if (found.length >= 8 || budget-- <= 0) return
+    if (typeof v === 'number') { if (Number.isNaN(v)) found.push(path); return }
+    if (!v || typeof v !== 'object' || depth > 4 || seen.has(v)) return
+    if (typeof Node !== 'undefined' && v instanceof Node) return
+    if (ArrayBuffer.isView(v)) return
+    seen.add(v)
+    if (Array.isArray(v)) { for (let i = 0; i < Math.min(v.length, 60); i++) walk(v[i], path + '[' + i + ']', depth + 1); return }
+    for (const k of Object.keys(v).slice(0, 60)) { let x; try { x = v[k] } catch (e) { continue } walk(x, path + '.' + k, depth + 1) }
+  }
+  for (const name of ${JSON.stringify(names)}) {
+    let v
+    try { v = (0, eval)('typeof ' + name + ' !== "undefined" ? ' + name + ' : undefined') } catch (e) { continue }
+    walk(v, name, 0)
+  }
+  return found
+})()`
+}
+
+/** What the model is told about them. */
+export function nanLine(paths: readonly string[]): string {
+  return (
+    `While it was played, numbers in the game became NaN: ${paths.slice(0, 6).join(', ')}. ` +
+    'Nothing threw, so nothing was logged, but anything drawn or moved from a NaN is lost for good: ' +
+    'cars that never appear, a player that cannot move. Find where it comes from - most often a time ' +
+    'step from a loop called by hand without requestAnimationFrame\'s timestamp (loop() instead of ' +
+    'requestAnimationFrame(loop)), or a division by zero - and make sure the value is a number from the first frame.'
+  )
 }

@@ -1,9 +1,9 @@
 import { BrowserWindow, session } from 'electron'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
-import { AROUND_JS, CLICK_JS, HOOK_JS, LOOK_JS, aroundLine, bunched, excerpts, leftBehind, nestedFunction, typedMapProblem, inLane, keyJs, playFrom, standInTraffic, stuckCrowds, teleportJs, tileScale, tooFast, type Seen } from '@shared/pagecheck'
+import { AROUND_JS, CLICK_JS, HOOK_JS, LOOK_JS, aroundLine, bunched, excerpts, leftBehind, nestedFunction, typedMapProblem, inLane, keyJs, nanJs, nanLine, playFrom, topLevelNames, standInTraffic, stuckCrowds, teleportJs, tileScale, tooFast, type Seen } from '@shared/pagecheck'
 
 /**
  * Loads a web page Wumpy just wrote, out of sight, and reports what broke.
@@ -312,6 +312,18 @@ export async function checkPage(path: string): Promise<PageCheck> {
       crowdLooks.push(state)
     }
     if (await frozen('while the game was being played')) return { checked: true, errors }
+    /* Numbers gone NaN: nothing throws, and the game looks drawn and is dead. */
+    {
+      const source = (() => {
+        try {
+          return readFileSync(path, 'utf8')
+        } catch {
+          return ''
+        }
+      })()
+      const nan = (await run(nanJs(topLevelNames(source)))) as string[] | null
+      if (Array.isArray(nan) && nan.length) errors.push(nanLine(nan))
+    }
     /* Ghosts or cars standing still for three seconds or more of play. */
     let stuck: string | undefined
     if (fast.length) {
