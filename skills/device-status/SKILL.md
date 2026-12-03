@@ -17,7 +17,7 @@ Run ONE command for the question, read the numbers, answer in one or two lines. 
 
 Linux (this includes the Asahi MacBook, whose supplies are macsmc-ac and macsmc-battery):
 
-    for p in /sys/class/power_supply/*; do echo "$p type=$(cat $p/type) status=$(cat $p/status 2>/dev/null) online=$(cat $p/online 2>/dev/null) capacity=$(cat $p/capacity 2>/dev/null) current_now=$(cat $p/current_now 2>/dev/null)"; done
+    for p in /sys/class/power_supply/*; do echo "$p type=$(cat $p/type) status=$(cat $p/status 2>/dev/null) online=$(cat $p/online 2>/dev/null) capacity=$(cat $p/capacity 2>/dev/null) current_now=$(cat $p/current_now 2>/dev/null) voltage_now=$(cat $p/voltage_now 2>/dev/null)"; done
 
 Read it like this:
 - Mains/USB `online=1` -> plugged in. `online=0` -> on battery.
@@ -25,6 +25,7 @@ Read it like this:
 - `status=Full` -> plugged in, full, not charging. Say "Full - plugged in, so nothing needs to go in."
 - `status=Not charging` with the charger online -> held back (a charge limit or a weak charger). Say that, with the percentage.
 - `status=Discharging` while `online=1` -> the charger cannot keep up. Say so: it is a real problem.
+- "Is power coming in?" `online=1` only means a charger is DETECTED, not that power flows; nothing here measures the charger itself. So never answer "yes" from `online`. Discharging means: none, or not enough. Give the drain in watts (current_now x voltage_now, both in micro-units: 726000 and 12183000 is 8.8 W) and say to check the charger and cable (a phone charger or a worn cable does this).
 `upower -i $(upower -e | grep -i bat)` gives the same as words (state, percentage, time to full/empty) when they want a time estimate.
 
 Windows:

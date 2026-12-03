@@ -94,14 +94,14 @@ export class ContextStore {
   }
 
   /** Appends one line, which is how it will mostly be used. */
-  add(line: string): { ok: boolean; why: string; chars: number } {
+  add(line: string): { ok: boolean; why: string; chars: number; already?: boolean } {
     const one = (line ?? '').trim()
     if (!one) return { ok: false, why: 'Nothing to add.', chars: this.read().length }
     const existing = this.read()
     /* Said twice - "remember I like tea" in two chats - is kept once. */
     const same = (t: string): string => t.toLowerCase().replace(/^[-*\s]+/, '').replace(/[^a-z0-9]+/g, ' ').trim()
     if (existing.split(String.fromCharCode(10)).some((l) => same(l) === same(one))) {
-      return { ok: true, why: '', chars: existing.length }
+      return { ok: true, why: '', chars: existing.length, already: true }
     }
     const merged = existing ? `${existing}${String.fromCharCode(10)}- ${one}` : `- ${one}`
     const result = this.write(merged)

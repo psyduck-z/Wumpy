@@ -28,6 +28,9 @@ export async function keepSaves(text: string, note: (content: string, error?: bo
       note(`Couldn't save that to your memory${r?.why ? `: ${r.why}` : '.'}`, true)
       continue
     }
+    /* Already kept: a model that repeats every earlier <remember> tag in each
+       answer made "Saved to memory: ABJW23" appear three times for one code. */
+    if (r.already) continue
     note(
       `Saved to memory: “${fact}”` +
         (r.truncated ? ' — it is now longer than what each chat is sent, so the end is cut off. Trim it in Settings → Memory.' : '')

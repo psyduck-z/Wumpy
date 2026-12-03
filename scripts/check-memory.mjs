@@ -74,6 +74,10 @@ check('and leaves the rest', store.read(), '- Team meetings are on Monday.\n- Ne
 check('"tea" is a word, not part of "team"', store.forget('tea').removed, [])
 check('punctuation and case do not matter', store.forget('WEATHER!').removed, ['Never mention the weather to them.'])
 check('nothing to forget is said', store.forget('  ').ok, false)
+/* A model that repeats every earlier <remember> in each answer: kept once, said once. */
+check('a fact added once is new', store.add('ABJW23').already === true, false)
+check('the same fact again is "already"', store.add('abjw23').already, true)
+check('and is not announced again', /if \(r\.already\) continue/.test(readFileSync('src/renderer/src/saves.ts', 'utf8')), true)
 
 /* ------------------------------------------------ incognito */
 const app = readFileSync('src/renderer/src/App.tsx', 'utf8')

@@ -3197,7 +3197,8 @@ ${command}`
       return { ok: r.ok, why: r.why, text: notes.read(), truncated: notes.truncated(), removed: r.removed }
     }
     const result = req?.append ? notes.add(req.text ?? '') : notes.write(req?.text ?? '')
-    return { ok: result.ok, why: result.why, text: notes.read(), truncated: notes.truncated() }
+    const already = 'already' in result && result.already === true
+    return { ok: result.ok, why: result.why, text: notes.read(), truncated: notes.truncated(), already }
   })
 
   ipcMain.handle(IPC.keyStatus, async () => ({
