@@ -193,13 +193,25 @@ export function aiTells(text: string, original = ''): Tell[] {
   const triples = [...body.matchAll(/\b[\w’']+(?: [\w’']+){0,2}, [\w’']+(?: [\w’']+){0,2},? and [\w’']+(?: [\w’']+){0,2}/g)].map((m) => m[0])
   if (triples.length >= 2) add('lists of three, again and again', triples)
 
-  /* Every sentence the same size: the metronome. */
+  /* "Additionally," "Moreover," at the head of a sentence: an essay
+     template's joints. People join sentences with "and", "but", "so". */
+  add(
+    'linking words starting sentences',
+    sentences(body)
+      .map((x) => /^(Additionally|Moreover|Furthermore|Consequently|Thus|Hence|Notably|Importantly|Conversely|Subsequently|In addition|As a result|On the other hand),/.exec(x)?.[1] ?? '')
+      .filter(Boolean)
+  )
+
+  /* Every sentence the same size: the metronome. What AI detectors call low
+     burstiness, and the thing they weigh most after the words themselves. */
   const ss = sentences(body)
-  if (ss.length >= 6) {
+  if (ss.length >= 4) {
     const words = ss.map((s) => s.split(/\s+/).length)
     const mean = words.reduce((a, b) => a + b, 0) / words.length
     const sd = Math.sqrt(words.reduce((a, b) => a + (b - mean) ** 2, 0) / words.length)
-    if (mean > 0 && sd / mean < 0.25) add('every sentence the same length', [`${ss.length} sentences of about ${Math.round(mean)} words`])
+    if (mean > 0 && sd / mean < 0.3) add('every sentence about the same length', [`${ss.length} sentences of about ${Math.round(mean)} words`])
+    else if (ss.length >= 5 && Math.min(...words) > 7)
+      add('no short sentences', [`the shortest of ${ss.length} sentences is ${Math.min(...words)} words`])
   }
 
   /* A paragraph that ends by summing itself up. */
@@ -228,7 +240,62 @@ export function tellsNote(tells: readonly Tell[]): string {
     ...tells.map((t) => `- ${t.what}: ${t.where.map((w) => `“${w}”`).join(', ')}`),
     '',
     'Rewrite it again with every one of these gone - restructure the sentence, do not swap one mark',
-    'for another (a dash for a semicolon, "not just" for "more than"). Keep every fact. Same format:',
+    'for another (a dash for a semicolon, "not just" for "more than"). For sentence length: make some',
+    'sentences two to five words and let others run long. Keep every fact. Same format:',
     'the rewritten text, then one italic line. Do not mention this check.'
+  ].join(LF)
+}
+
+/**
+ * The rewrite in passages for the detector: runs of whole sentences of about
+ * forty words or more, since it cannot judge one short sentence on its own
+ * and a passage is what can be named and sent back. One passage when the
+ * whole thing is short.
+ */
+export function passages(text: string, words = 40): string[] {
+  const out: string[] = []
+  let run: string[] = []
+  let n = 0
+  for (const s of sentences(text)) {
+    run.push(s)
+    n += s.split(/\s+/).length
+    if (n >= words) {
+      out.push(run.join(' '))
+      run = []
+      n = 0
+    }
+  }
+  if (run.length) {
+    if (out.length && n < words / 2) out[out.length - 1] += ` ${run.join(' ')}`
+    else out.push(run.join(' '))
+  }
+  return out
+}
+
+/** Past this the detector calls it AI-written; under it, a person. */
+export const DETECTOR_FLAG = 0.5
+
+export const percent = (p: number): string => `${Math.round(p * 100)}%`
+
+/**
+ * What a pass the detector flagged is told: the score, the passages it
+ * scores highest, and any tells, with how to write against a detector -
+ * which is not a list of words but how predictable each next one is.
+ */
+export function detectorNote(score: number, worst: ReadonlyArray<{ text: string; score: number }>, tells: readonly Tell[]): string {
+  return [
+    `Wumpy ran your rewrite through an AI detector and it scores ${percent(score)} likely AI-written.`,
+    ...(worst.length
+      ? ['The passages it scores highest:', ...worst.map((w) => `- ${percent(w.score)}: “${w.text}”`)]
+      : []),
+    ...(tells.length ? ['Also still in it:', ...tells.map((t) => `- ${t.what}: ${t.where.map((w) => `“${w}”`).join(', ')}`)] : []),
+    '',
+    'A detector scores how predictable each next word is. Rewrite the whole thing again, hardest on those',
+    'passages: keep the order of the argument, but not their wording or how their sentences are built:',
+    '- Say each point the way a person would say it out loud, with the word they would pick, not the most likely one.',
+    '- Change sentence shapes: a short blunt one, then a longer one with a "because" or an aside; start one with',
+    '  "And", "But" or a time; join two the original kept apart.',
+    '- Add nothing that is not true, but be specific where the original allows (a number, a name, an example it has).',
+    '- Keep every fact and the register. Same format: the rewritten text, then one italic line. Do not mention this check.'
   ].join(LF)
 }

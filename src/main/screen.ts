@@ -189,3 +189,89 @@ function encode(shot: Electron.NativeImage, display: Electron.Display): Attachme
     bytes: jpeg.length
   }
 }
+
+/**
+ * A close-up of the screen round a point about to be clicked, with a red
+ * cross drawn where the click will land: what the aim check (@shared/aim
+ * aimCheckPrompt) shows a vision model before a pixel click is sent.
+ *
+ * `x`, `y` are screen coordinates, as clicks are sent. The region is
+ * CLOSE_W x CLOSE_H of them, read at the screen's full resolution (grim on
+ * Wayland; the display at its real pixel size elsewhere) and scaled to
+ * CLOSE_OUT wide, so a 22-pixel button is a 70-pixel one in the close-up.
+ * Null when it cannot be taken; the click then goes where it was aimed.
+ */
+export const CLOSE_W = 240
+export const CLOSE_H = 160
+export const CLOSE_OUT = 768
+
+export async function closeUp(
+  panel: BrowserWindow | null,
+  x: number,
+  y: number
+): Promise<{ dataUrl: string; left: number; top: number; scale: number; width: number; height: number } | null> {
+  try {
+    const display = screen.getDisplayNearestPoint({ x, y })
+    const b = display.bounds
+    const left = Math.round(Math.min(Math.max(x - CLOSE_W / 2, b.x), b.x + b.width - CLOSE_W))
+    const top = Math.round(Math.min(Math.max(y - CLOSE_H / 2, b.y), b.y + b.height - CLOSE_H))
+    let crop: Electron.NativeImage | null = null
+    if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') {
+      const png = await run('grim', ['-g', `${left},${top} ${CLOSE_W}x${CLOSE_H}`, '-'])
+      if (png?.length) crop = nativeImage.createFromBuffer(png)
+    } else {
+      const sf = display.scaleFactor || 1
+      const hid = Boolean(panel) && !panel!.isDestroyed()
+      if (hid) {
+        panel!.setContentProtection(true)
+        await new Promise((r) => setTimeout(r, 120))
+      }
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width: Math.round(b.width * sf), height: Math.round(b.height * sf) }
+        })
+        const source = sources.find((s) => String(s.display_id) === String(display.id)) ?? sources[0]
+        crop =
+          source?.thumbnail.crop({
+            x: Math.round((left - b.x) * sf),
+            y: Math.round((top - b.y) * sf),
+            width: Math.round(CLOSE_W * sf),
+            height: Math.round(CLOSE_H * sf)
+          }) ?? null
+      } finally {
+        if (hid && !panel!.isDestroyed()) panel!.setContentProtection(false)
+      }
+    }
+    if (!crop || crop.isEmpty()) return null
+    const big = crop.resize({ width: CLOSE_OUT, quality: 'best' })
+    const { width, height } = big.getSize()
+    const scale = width / CLOSE_W
+    /* The cross: four red arms with a gap in the middle, so the thing under
+       the point is still visible. BGRA, as toBitmap gives it. */
+    const px = big.toBitmap()
+    const cx = Math.round((x - left) * scale)
+    const cy = Math.round((y - top) * scale)
+    const dot = (i: number, j: number): void => {
+      if (i < 0 || j < 0 || i >= width || j >= height) return
+      const o = (j * width + i) * 4
+      px[o] = 0
+      px[o + 1] = 0
+      px[o + 2] = 255
+      px[o + 3] = 255
+    }
+    for (let r = 7; r <= 26; r++) {
+      for (let t = -1; t <= 1; t++) {
+        dot(cx + r, cy + t)
+        dot(cx - r, cy + t)
+        dot(cx + t, cy + r)
+        dot(cx + t, cy - r)
+      }
+    }
+    const marked = nativeImage.createFromBitmap(px, { width, height })
+    const jpeg = marked.toJPEG(85)
+    return { dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`, left, top, scale, width, height }
+  } catch {
+    return null
+  }
+}

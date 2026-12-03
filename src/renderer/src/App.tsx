@@ -131,7 +131,8 @@ import { journalLines, journalSpeech, type JournalView } from '@shared/journal'
 import { DEFAULT_RUNS, freshLatencies, probeLines } from '@shared/probe'
 import { copyText } from './copy'
 import { parseReminder, reminderAsk, whenLabel } from '@shared/reminders'
-import { aiTells, rewrittenPart, tellsNote } from '@shared/aitells'
+import { readSampleArg, sampleList } from '@shared/samples'
+import { aiTells, detectorNote, DETECTOR_FLAG, passages, percent, rewrittenPart, tellsNote } from '@shared/aitells'
 import { withoutKept } from '@shared/kept'
 
 /** The automatic message a humanize check sends, and how its rounds are counted. */
@@ -745,7 +746,7 @@ export default function App(): React.JSX.Element {
    * below is a stable callback, declared long before runCommand and
    * openChat exist in this render.
    */
-  const runCommandRef = useRef<(action: CommandAction, raw: string) => Promise<void>>(async () => {})
+  const runCommandRef = useRef<(action: CommandAction, raw: string, files?: Attachment[]) => Promise<void>>(async () => {})
   /* Sending as if typed: /retry needs it, and is in runCommand, above onSend. */
   const onSendRef = useRef<(text: string, images?: Attachment[]) => void>(() => {})
   /* An edited message of theirs: the chat back to just before it, then sent
@@ -1062,7 +1063,11 @@ export default function App(): React.JSX.Element {
  */
 function namedControls(shot: Attachment): string[] {
   const list = shot.elements ?? []
-  if (list.length === 0) return []
+  /* No names to press, so any click is a pixel: at least say what the pixels are. */
+  if (list.length === 0)
+    return shot.picture !== false && shot.width > 0
+      ? ['', `The screenshot is ${shot.width}x${shot.height} pixels: a click is x,y in those pixels, from 0,0 at its top-left.`]
+      : []
   /*
    * And WHICH window they are in, because once they were the wrong ones.
    *
@@ -1092,13 +1097,28 @@ function namedControls(shot: Attachment): string[] {
           'expect but cannot see in this list is still worth trying.'
         ]
       : []
+  /*
+   * And where each one is, in the screenshot's own pixels.
+   *
+   * "improve the clicking accuracy". The list said "with their real centres"
+   * and then gave none, so a click that had to be a pixel was estimated from
+   * a shrunk image, and the model was never even told the image's size - a
+   * model that thinks in a 0-1000 grid lands a third of the screen to the
+   * left. The centres are measured by the app, so a pixel read off this list
+   * is exact.
+   */
+  const placed = shot.picture !== false && shot.width > 0 && list.some((e) => e.at)
   return [
     '',
-    `These ${list.length} controls are on screen right now${where}, with their`,
-    /* Not "a pixel from the picture": the same list is handed over when there
-       was no picture, and on that turn the phrase describes nothing. */
-    'real centres. PRESS one by name rather than guessing a pixel:',
-    ...list.map((e) => `  ${e.role}: ${JSON.stringify(e.name)}`),
+    ...(placed
+      ? [
+          `The screenshot is ${shot.width}x${shot.height} pixels; x runs from 0 at the left edge to ${shot.width - 1}, y from 0 at the`,
+          `top to ${shot.height - 1}. These ${list.length} controls are on screen right now${where}, each with its exact centre in`,
+          'the screenshot as x,y. PRESS one by name; when a click must be a pixel, use the centre given here,',
+          'not one estimated from the picture:'
+        ]
+      : [`These ${list.length} controls are on screen right now${where}. PRESS one by name rather than guessing a pixel:`]),
+    ...list.map((e) => `  ${e.role}: ${JSON.stringify(e.name)}${placed && e.at ? ` at ${e.at[0]},${e.at[1]}` : ''}`),
     ...more
   ]
 }
@@ -1977,7 +1997,13 @@ function namedControls(shot: Attachment): string[] {
   /* --------------------------------------------------------------- commands */
 
   const runCommand = useCallback(
-    async (action: CommandAction, raw: string): Promise<void> => {
+    async (action: CommandAction, raw: string, files?: Attachment[]): Promise<void> => {
+      /* Files sent with a command that has no use for them were dropped in
+         silence: "/grade" with the essay attached graded nothing. Skills
+         and prompts take them; /sample keeps them; anything else says so. */
+      if (files?.length && !['skill', 'prompt', 'sample', 'error'].includes(action.kind)) {
+        chat.note(`\`${raw.trim().split(/\s/)[0]}\` does not take files, so ${files.length === 1 ? 'the file was' : 'the files were'} not sent.`, true)
+      }
       switch (action.kind) {
         case 'error':
           chat.note(action.message, true)
@@ -3094,8 +3120,23 @@ function namedControls(shot: Attachment): string[] {
             chat.note(`There is no skill called “${action.name}”. \`/skills\` lists them.`, true)
             return
           }
+          /* "/grade sample A*" with the essay attached is the same as /sample grade A*. */
+          const asSample = /^samples?\b\s*([\s\S]*)$/i.exec(action.args)
+          if (asSample && (files?.length || !asSample[1].trim() || /^(list|show)$/i.test(asSample[1].trim()))) {
+            await runCommandRef.current(
+              { kind: 'sample', what: files?.length ? 'add' : 'list', arg: `${skill.name} ${asSample[1]}`.trim() },
+              raw,
+              files
+            )
+            return
+          }
           const shown = raw.trim().startsWith('/') ? raw.trim() : `/${skill.name} ${action.args}`.trim()
-          chat.send(skillPrompt(skill, action.args), shown)
+          /* The words of attached files count towards which samples fit: a
+             Macbeth essay attached to a bare /grade is still about Macbeth. */
+          const about = [action.args, ...(files ?? []).map((f) => `${f.name ?? ''} ${f.text?.slice(0, 3000) ?? ''}`)].join(' ')
+          const kept = await window.wumpy.samples.forRun(skill.name, about).catch(() => '')
+          const prompt = skillPrompt(skill, action.args || (files?.length ? '(the attached file)' : ''))
+          chat.send(kept ? `${prompt}${NEWLINE}${NEWLINE}${kept}` : prompt, shown, files)
           return
         }
         case 'sync': {
@@ -3168,8 +3209,78 @@ function namedControls(shot: Attachment): string[] {
           return
         }
         case 'prompt':
-          chat.send(action.text, raw)
+          chat.send(action.text, raw, files)
           return
+        case 'sample': {
+          if (action.what === 'list') {
+            const only = action.arg.trim().toLowerCase().replace(/^\//, '')
+            const list = await window.wumpy.samples.list(only || undefined).catch(() => [])
+            chat.note(
+              list.length
+                ? [...sampleList(list), '', '`/samples remove grade 2` takes one away; `/samples clear grade` all of them.'].join(NEWLINE)
+                : [
+                    only ? `No samples for /${only} yet.` : 'No samples yet.',
+                    '',
+                    'Attach a piece of work and type `/sample grade A*, AQA English Lit` (what it got, and what it was), and',
+                    '/grade marks against it from then on. `/sample humanize my writing` with a few paragraphs of your',
+                    'own makes /humanize write like you. Pasted text works too: put it under the first line.'
+                  ].join(NEWLINE)
+            )
+            return
+          }
+          if (action.what === 'remove') {
+            const m = /^\/?([a-z0-9-]+)\s*(\d+|all)?\s*$/i.exec(action.arg.trim())
+            if (!m) {
+              chat.note('Usage: `/samples remove grade 2`, or `/samples clear grade` for all of them. `/samples` lists them.', true)
+              return
+            }
+            const which = m[2] ?? (/^(clear)\b/i.test(raw.replace(/^\/\S+\s*/, '')) ? 'all' : '')
+            if (!which) {
+              chat.note(`Which one? \`/samples remove ${m[1].toLowerCase()} 1\`, or \`all\`.`, true)
+              return
+            }
+            const gone = await window.wumpy.samples.remove(m[1].toLowerCase(), which.toLowerCase()).catch(() => 0)
+            chat.note(gone ? `Took ${gone === 1 ? 'that sample' : `${gone} samples`} away from /${m[1].toLowerCase()}.` : 'There was no sample like that. `/samples` lists them.', !gone)
+            return
+          }
+          const { skill: name, note, body } = readSampleArg(action.arg)
+          const skill = name ? await window.wumpy.skills.get(name).catch(() => null) : null
+          if (!skill) {
+            chat.note(name ? `There is no skill called “${name}”. \`/skills\` lists them.` : 'Usage: `/sample grade A*` with the work attached.', true)
+            return
+          }
+          const texts = (files ?? []).filter((f) => typeof f.text === 'string' && f.text.trim())
+          const unread = (files ?? []).filter((f) => !(typeof f.text === 'string' && f.text.trim()))
+          const pieces = [...(body ? [{ text: body, name: undefined as string | undefined }] : []), ...texts.map((f) => ({ text: f.text ?? '', name: f.name }))]
+          if (!pieces.length) {
+            chat.note(
+              unread.length
+                ? `I can only keep text as a sample, and ${unread.map((f) => f.name ?? 'that file').join(', ')} is not text I can read. Save it as .docx or .txt, or paste it under the first line.`
+                : `Attach the work, or paste it under the first line: \`/sample ${skill.name} ${note || 'A*'}\` then the text.`,
+              true
+            )
+            return
+          }
+          const saved: string[] = []
+          for (const p of pieces) {
+            const r = await window.wumpy.samples.add(skill.name, note, p.text, p.name).catch((err) => ({ error: String(err) }))
+            if ('error' in r) {
+              chat.note(r.error, true)
+              return
+            }
+            saved.push(p.name ?? `${Math.round(p.text.length / 100) / 10}k characters`)
+          }
+          const total = (await window.wumpy.samples.list(skill.name).catch(() => [])).length
+          chat.note(
+            [
+              `Kept ${saved.length === 1 ? 'it' : `${saved.length} samples`} for /${skill.name}${note ? ` as “${note}”` : ''}: ${saved.join(', ')}.`,
+              `/${skill.name} now has ${total} sample${total === 1 ? '' : 's'}, and uses the ones closest to what it is working on.`,
+              ...(unread.length ? [`${unread.map((f) => f.name ?? 'One file').join(', ')} could not be read as text, so was not kept.`] : []),
+              ...(note ? [] : [`Say what it is next time - \`/sample ${skill.name} A*, GCSE English\` - so it knows what the example shows.`])
+            ].join(NEWLINE)
+          )
+          return
+        }
         case 'none':
           return
       }
@@ -3231,7 +3342,7 @@ function namedControls(shot: Attachment): string[] {
          */
         const command = parseCommand(text)
         if (command && command.kind !== 'prompt') {
-          void runCommand(command, text)
+          void runCommand(command, text, images)
           return
         }
 
@@ -3241,7 +3352,7 @@ function namedControls(shot: Attachment): string[] {
 
       const action = parseCommand(text)
       if (action) {
-        void runCommand(action, text)
+        void runCommand(action, text, images)
         return
       }
 
@@ -3749,6 +3860,9 @@ function namedControls(shot: Attachment): string[] {
    * is reported on rather than sent round again.
    */
   const humanCheckEdge = useRef(false)
+  /* What the detector gave each humanized answer, by message id: for saying
+     which try scored lowest when the last one is not it. */
+  const humanScores = useRef(new Map<string, number>())
   useEffect(() => {
     const ended = humanCheckEdge.current && !streaming
     humanCheckEdge.current = streaming
@@ -3763,18 +3877,52 @@ function namedControls(shot: Attachment): string[] {
     const answer = [...after].reverse().find((m) => m.role === 'assistant' && !m.local && !m.error && m.content.trim())
     if (!answer) return
     const original = said.replace(/^\s*\/\S+\s*/, '')
-    const tells = aiTells(rewrittenPart(withoutKept(answer.content)), original)
+    const rewrite = rewrittenPart(withoutKept(answer.content))
+    const tells = aiTells(rewrite, original)
     const rounds = after.filter((m) => m.automatic && m.content.startsWith(HUMAN_CHECK)).length
-    if (!tells.length) {
-      chatRef.current.notify(rounds ? 'Checked the rewrite again: no AI tells left' : 'Checked the rewrite: no AI tells')
-      return
-    }
-    if (rounds >= 1) {
-      chatRef.current.notify(`Checked the rewrite again: still ${tells.map((t) => t.what).join(', ')}`)
-      return
-    }
-    const shown = `${HUMAN_CHECK} ${tells.length} AI tell${tells.length === 1 ? '' : 's'} left (${tells.map((t) => t.what).join(', ')}), so it is being rewritten`
-    if (!chatRef.current.send(tellsNote(tells), shown, undefined, true)) chatRef.current.notice(tellsNote(tells))
+    const tries = [...after.filter((m) => m.role === 'assistant' && humanScores.current.has(m.id))]
+    const stillHere = (): boolean => chatRef.current.messages[chatRef.current.messages.length - 1]?.id === list[list.length - 1]?.id
+    void (async () => {
+      /* The detector, when it can run: the first time it is a 125 MB fetch. */
+      if (!(await window.wumpy.detector.fetched().catch(() => true))) chatRef.current.notify('Fetching the AI detector (125 MB, once)…')
+      const chunks = passages(rewrite)
+      const got = await window.wumpy.detector.score([rewrite, ...(chunks.length > 1 ? chunks : [])]).catch(() => null)
+      if (!stillHere()) return
+      if (!got?.ok) {
+        /* No detector: the plain check alone, as before. */
+        if (!tells.length) chatRef.current.notify(rounds ? 'Checked the rewrite again: no AI tells left' : 'Checked the rewrite: no AI tells')
+        else if (rounds >= 1) chatRef.current.notify(`Checked the rewrite again: still ${tells.map((t) => t.what).join(', ')}`)
+        else {
+          const shown = `${HUMAN_CHECK} ${tells.length} AI tell${tells.length === 1 ? '' : 's'} left (${tells.map((t) => t.what).join(', ')}), so it is being rewritten`
+          if (!chatRef.current.send(tellsNote(tells), shown, undefined, true)) chatRef.current.notice(tellsNote(tells))
+        }
+        return
+      }
+      const [score, ...parts] = got.scores
+      humanScores.current.set(answer.id, score)
+      const flagged = score >= DETECTOR_FLAG
+      if (!flagged && !tells.length) {
+        chatRef.current.notify(`AI detector: ${percent(score)} likely AI. Reads as human${rounds ? ` (try ${rounds + 1})` : ''}`)
+        return
+      }
+      if (rounds >= 2 || (!flagged && rounds >= 1)) {
+        const best = [...tries, answer].reduce((a, b) => ((humanScores.current.get(b.id) ?? 1) < (humanScores.current.get(a.id) ?? 1) ? b : a))
+        const bestScore = humanScores.current.get(best.id) ?? score
+        chatRef.current.notify(
+          `AI detector: ${percent(score)} likely AI after ${rounds + 1} tries` +
+            (best.id !== answer.id ? `. An earlier try scored lowest (${percent(bestScore)}): use that one` : '') +
+            (tells.length ? `. Still: ${tells.map((t) => t.what).join(', ')}` : '')
+        )
+        return
+      }
+      const worst = chunks.length > 1
+        ? chunks.map((text, i) => ({ text, score: parts[i] ?? 0 })).filter((c) => c.score >= 0.6).sort((a, b) => b.score - a.score).slice(0, 3)
+        : []
+      const note = flagged ? detectorNote(score, worst, tells) : tellsNote(tells)
+      const why = flagged ? `the AI detector scores it ${percent(score)} AI` : `${tells.length} AI tell${tells.length === 1 ? '' : 's'} left (${tells.map((t) => t.what).join(', ')})`
+      const shown = `${HUMAN_CHECK} ${why}, so it is being rewritten${rounds ? ' once more' : ''}`
+      if (!chatRef.current.send(note, shown, undefined, true)) chatRef.current.notice(note)
+    })()
   }, [streaming])
 
   const wasStreaming = useRef(false)

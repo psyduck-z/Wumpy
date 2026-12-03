@@ -713,6 +713,8 @@ arrives.
 
 ## Chats and context
 
+**Clicking.** Wumpy presses things by their names from the accessibility tree whenever it can. When a click has to be a pixel (a web page in Chromium on Linux, a canvas, a game), three things keep it on target: the model is given the screenshot's size and every named control's exact centre; a click that lands just off a control is moved onto it; and before a pixel click is sent, a close-up of the spot with a cross on it is shown to the vision model, which says whether the cross is on what it meant and, if not, where that is. The close-up is asked on a 0 to 1000 grid, because that is how the models point: asked in pixels, Nemotron answered 160 pixels out; on the grid, within three.
+
 **Editing what you sent.** Hover over one of your messages and press **Edit**: change it, press Enter, and everything after it is replaced by a fresh answer to the new version (Esc cancels). `/retry` asks the last one again unchanged; `/undo` takes it out.
 
 **Everything auto-saves.** Conversations persist as they happen, one JSON file
@@ -803,20 +805,20 @@ the rule that stops each one. The sources are the `SKILL.md` files in
 | --- | --- |
 | `/grill <plan>` | Relentless questions, one at a time, each with a recommended answer, until every branch of the plan is settled |
 | `/eli5 <topic>` | Explained as if to a five-year-old: one idea, one everyday comparison, no jargon |
-| `/humanize <text>` | Rewritten so it reads like a person wrote it, without the tells of AI writing. The rewrite is then checked in code for them (dashes, "not just X, it's Y", stock words like *leverage*, filler, every sentence the same length); any left are named and it is rewritten once more |
+| `/humanize <text>` | Rewritten so it reads like a person wrote it. The rewrite is then put through an AI-text detector on this computer (Fakespot's RoBERTa model, fetched once, 125 MB; nothing leaves the machine) and checked for the tells of AI writing (dashes, "not just X, it's Y", stock words, every sentence the same length). If the detector still scores it as AI, the passages it scores highest go back to be rewritten, up to twice, and you are told the score and which try scored lowest. Give it a few paragraphs of your own writing with `/sample humanize` and it writes like you. It answers at a higher temperature than usual, so wording is less predictable |
 | `/skill-creator <what>` | Makes a new skill with you: a few questions, then the SKILL.md, saved as a command (`/skills new` uses it). It refuses to save one with nothing specific in it |
 | `/device-status <what>` | Charging (not just plugged in), Bluetooth, Wi-Fi, uptime, disk and memory, each from one exact command for Linux or Windows, read correctly |
 | `/html-game <game>` | A one-file game in Downloads that moves on the keys, runs at the same speed on a 120 Hz screen, never runs out of level, and restarts on R. Every speed is in one CONFIG block |
 | `/image-gen <what>` | A picture described the way FLUX reads it: text and logos that come out legible, wide for a wallpaper and tall for a poster, a change that keeps the rest of the picture, and setting it as the wallpaper |
 | `/own-windows <what>` | Opens a window and remembers its address, so "close that one" closes that one and not every window of the app; tabs by name |
 | `/delete-file <which>` | The file you mean, usually the one just made, sent to the bin and checked gone |
-| `/email <who, what>` | One compose window in Gmail, the recipient picked from the suggestions, read back, and sent only when you say send |
+| `/email <who, what>` | Opens Gmail's compose page with the address, subject and body already filled in (no clicking, so it works the same on Linux, where web pages expose no control names, and on Windows), and sends with Ctrl+Enter only when you say send |
 | `/riddles` | One at a time, the answer held back, hints on request, never the same riddle twice in a chat |
 | `/proofread <text>` | Fixed with the smallest changes, in the document on your screen word by word when that is where the text is, never by retyping it |
 | `/detect-ai <text>` | Roughly what share reads as AI-written, the most suspicious passages quoted with their scores and the giveaways, and what reads as human. An estimate, never proof |
 | `/fact-check <text>` | Every checkable claim rated true, doubtful, false or can't tell, with the correction or what to look up |
 | `/tone-check <message>` | How it will come across, the lines that could land badly, and a better version to send |
-| `/grade <work>` | Marked against the rubric (or a sensible one): a grade, why, and the three changes that would raise it most |
+| `/grade <work>` | Marked against the rubric (or a sensible one): a grade, why, and the three changes that would raise it most. Attach the work as a file if you like. With marked samples saved (`/sample grade A*, AQA English` and the essay attached) it grades against those and says which one the work is nearest |
 
 A shipped skill you change is yours and stays as you made it; one you
 delete stays deleted; one you never touched is updated with Wumpy.
@@ -1038,6 +1040,7 @@ or Enter to accept.
 | `/retry`, `/again` | Throw the last answer away and ask the same thing again |
 | `/undo` | Take the last question and its answer out of the chat |
 | `/remind` `<when> <what>` | A reminder: `/remind 20m check the oven`, `/remind 6pm call mum`, `/remind tomorrow 9am standup`. Or just say it: "remind me in 20 minutes to check the oven" is set at once, without asking the model. It comes as a desktop notification and a line in the chat, even with the panel closed; one missed while Wumpy was off comes when it next starts, marked late. Bare, it lists them; `/remind cancel 2`, `/remind cancel all` |
+| `/sample` `<skill> <what it is>` | Keep an example for a skill, used every time it runs: attach the work (or paste it under the first line) and say what it is, `/sample grade B, GCSE history essay`. Grade marks against them, humanize writes like them, and your own skills get them too. The ones closest to what is being worked on are sent, up to three. `/samples` lists them; `/samples remove grade 2`, `/samples clear grade` |
 | `/images`, `/gallery` | Open the Images tab |
 | `/quit`, `/close`, `/hide` | Close the panel, like Esc; Wumpy goes on in the tray |
 | `/stop`, `/help` | — |

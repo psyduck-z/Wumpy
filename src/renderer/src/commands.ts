@@ -125,6 +125,11 @@ export type CommandAction =
   | { kind: 'images' }
   /** `/remind <when> <what>`, bare for the list, `/remind cancel <n|all>`. */
   | { kind: 'remind'; what: 'list' | 'add' | 'cancel'; body: string }
+  /**
+   * `/sample grade A*` with the work attached: keep it as an example for that
+   * skill (@shared/samples). Bare, or with only a skill, lists them.
+   */
+  | { kind: 'sample'; what: 'add' | 'list' | 'remove'; arg: string }
   /** `/restart` — restart Wumpy and come back to this chat. */
   | { kind: 'restart' }
   | { kind: 'version' }
@@ -896,6 +901,19 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
       const cancel = /^(?:cancel|clear|delete|remove|stop)\b\s*(.*)$/i.exec(body)
       if (cancel) return { kind: 'remind', what: 'cancel', body: cancel[1].trim() || 'all' }
       return { kind: 'remind', what: 'add', body }
+    }
+  },
+  {
+    name: 'sample',
+    aliases: ['samples', 'example', 'examples'],
+    hint: 'Give a skill examples to work to: `/sample grade A*` with a marked essay attached; `/samples` lists them',
+    arg: 'skill note',
+    run: (arg) => {
+      const body = (arg ?? '').trim()
+      const remove = /^(?:remove|delete|forget|clear|drop)\b\s*(.*)$/i.exec(body)
+      if (remove) return { kind: 'sample', what: 'remove', arg: remove[1].trim() }
+      if (!body || /^(list|show|all)$/i.test(body)) return { kind: 'sample', what: 'list', arg: '' }
+      return { kind: 'sample', what: 'add', arg: body }
     }
   },
   {

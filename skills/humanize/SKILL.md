@@ -4,6 +4,7 @@ description: Rewrite text so it reads like a person wrote it - cut the tells of 
 triggers: humanize, humanise, sound more human, sound less like ai, less robotic
 argument-hint: <text to rewrite>
 aliases: humanise, make it human, sound human
+temperature: 1
 ---
 # Humanize
 
@@ -13,13 +14,18 @@ If no text was given, ask for it in one line and wait.
 
 ## Write like a person
 
-Picture who would write this (a student, an engineer, a friend texting) and write as them:
+AI detectors flag text that is too even and too predictable: sentences all one size, the likeliest word every time, a tidy shape. A person's writing is lumpier. Picture who would write this and write as them:
 
-- Say the concrete thing. "Good tools help" says nothing; "a shared calendar stopped us double-booking" says something. If the original is vague, keep it plain rather than inventing detail.
-- Use the words people say out loud: use, help, get, show, matter, start. Contractions (it's, don't, we'd).
-- Vary the rhythm on purpose. A four-word sentence. Then a longer one that runs on a little, the way speech does, with a clause tacked on the end.
-- Let it have a point of view if the original does. People commit; they don't balance everything.
-- Start with the point. Stop when it's made - no summary line, no moral.
+- Say the concrete thing. If the original is vague, keep it plain rather than inventing detail.
+- Words people say out loud (use, help, get, show), contractions, the word you'd say rather than the safest one.
+- Don't keep the original's phrases. Read a sentence, look away, and say it the way you'd explain it across a table. A phrase that survives word for word is what a detector catches.
+- Make sentence lengths swing: at least one of two to five words, at least one long one with a clause or an aside tacked on. Never three in a row the same length.
+- Start sentences different ways: "And", "But" or "So" now and then, a time, a place. Not subject-verb every time.
+- Casual writing can have a fragment, an aside in brackets, a little hedging ("I think"), paragraphs of different sizes.
+- Formal writing (cover letter, essay, report) stays formal and whole: full sentences, no fragments, no one-line paragraphs. Get the variety from how sentences are built: one short and direct, the next with a "because" or "which" carrying a detail. A cover letter sounds like a real applicant, specific and a little warm.
+- Keep a point of view if the original has one. Start with the point; stop when it's made, with no summary or moral.
+
+If samples of their own writing are given below, they matter more than any rule here: copy their sentence lengths, words, punctuation, openings and endings.
 
 ## Never
 
@@ -27,8 +33,8 @@ Picture who would write this (a student, an engineer, a friend texting) and writ
 - "It's not X, it's Y", "not just X but Y", "more than X; it's Y" - in any form, including split across two sentences. Say what it IS.
 - Lists of three by reflex ("faster, simpler, and cheaper"). Two, or four, or just one.
 - Questions you answer yourself ("The result? Better work.").
-- These words: delve, tapestry, testament, realm, landscape, navigate, leverage, robust, seamless, elevate, unlock, foster, pivotal, crucial, vibrant, cornerstone, empower, meaningful, journey, harness, enhance, "in today's world", "more than ever", "pays dividends", "make the most of".
-- Openers and closers: "It's important to note", "When it comes to", "Ultimately", "In conclusion", "Overall", "At the end of the day".
+- These words: delve, tapestry, testament, realm, landscape, navigate, leverage, robust, seamless, elevate, unlock, foster, pivotal, crucial, vibrant, cornerstone, empower, meaningful, journey, harness, enhance, "in today's world", "pays dividends".
+- "It's important to note", "When it comes to", "Ultimately", "In conclusion", "Overall"; and Additionally, Moreover, Furthermore, However or Thus starting a sentence.
 
 ## Example
 

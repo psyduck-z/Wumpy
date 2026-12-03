@@ -417,7 +417,16 @@ export interface Attachment {
    * name instead of estimating a pixel, which is the difference between a
    * mistake it can correct and the same wrong click forever.
    */
-  elements?: Array<{ name: string; role: string; x: number; y: number }>
+  elements?: Array<{
+    name: string
+    role: string
+    x: number
+    y: number
+    w?: number
+    h?: number
+    /** Its centre in the screenshot's own pixels, where the model's clicks are measured. */
+    at?: [number, number]
+  }>
   /**
    * Which window those names came from.
    *
@@ -1155,6 +1164,15 @@ export const IPC = {
   /** main -> panel: one is due now, and the list changed because one fired. */
   reminderDue: 'reminders:due',
   remindersChanged: 'reminders:changed',
+  /** Samples saved for skills (main/samples.ts, @shared/samples). */
+  samplesList: 'samples:list',
+  samplesAdd: 'samples:add',
+  samplesRemove: 'samples:remove',
+  /** The block a run of a skill carries: its samples, chosen for what it is run on. */
+  samplesForRun: 'samples:for-run',
+  /** The AI-text detector (main/detector.ts): scores for texts, and whether it is fetched yet. */
+  detectorScore: 'detector:score',
+  detectorFetched: 'detector:fetched',
   /**
    * A line from a listening session, straight into wumpy.log.
    *

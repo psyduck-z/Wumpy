@@ -1,6 +1,8 @@
 import { deadlineFact, deadlineIn } from '@shared/deadline'
 import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, Notification, safeStorage, session, shell, Tray } from 'electron'
 import { Reminders } from './reminders'
+import { SampleStore } from './samples'
+import { detectAi, detectorFetched, setDetectorLog } from './detector'
 import { whenLabel } from '@shared/reminders'
 import { cpus, homedir, hostname, release as osRelease, version as osVersion } from 'node:os'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -124,7 +126,7 @@ import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
-import { readPlan } from '@shared/steps'
+import { readPlan, toImage } from '@shared/steps'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
 import { readBuild, type Build } from '@shared/build'
@@ -148,7 +150,8 @@ import type { CloudModel, ProviderId } from '@shared/cloud'
 import { checkLink, DEFAULT_ENGINE, isSearchEngine } from '@shared/links'
 import { POLISH_PROMPT, polishAcceptable, tidyTranscript } from '@shared/dictation'
 import { captureConsole, log, logPath } from './log'
-import { captureScreen } from './screen'
+import { captureScreen, closeUp, lastShot } from './screen'
+import { aimCheckPrompt, readAimCheck } from '@shared/aim'
 import { Stretcher } from '@shared/stretch'
 import { forMagpie } from '@shared/voicetext'
 import { cutsFor, piecesOf } from '@shared/pauses'
@@ -253,6 +256,8 @@ let cloud: CloudClient
 let keys: KeyStore
 let notes: ContextStore
 let skills: SkillStore
+/* Examples saved for skills: marked essays for /grade, their own writing for /humanize. */
+let samples: SampleStore | undefined
 let skillSync: SkillSync
 /** Skills with their paired devices over Wi-Fi: see main/lansync.ts. */
 let lanSync: LanSync
@@ -923,6 +928,15 @@ function factsFor(
     ...buildFacts(messages),
     // Their skills: one line each, and the whole of any that came up. See skills.ts.
     ...(skills?.forPrompt(said, lastReplyOf(messages)) ?? []),
+    /* The samples for a skill brought up by what they just said ("grade my
+       essay"), on that turn: a run as a command carries its own. */
+    ...(skills && samples
+      ? skills
+          .triggeredBy(said[said.length - 1] ?? '')
+          .map((name) => samples?.forRun(name, said[said.length - 1] ?? '', true) ?? '')
+          .filter(Boolean)
+          .flatMap((block) => block.split('\n').map((l) => `    ${l}`))
+      : []),
     // A guess in a game of hangman, checked here rather than by the model. See hangman.ts.
     ...hangmanFacts(messages.map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : '' }))),
     // Silent unless something is running out. See quotaFacts.
@@ -1036,6 +1050,20 @@ function systemPromptFor(
   sent?: ReturnType<typeof withContext>
 ): string {
   return assemblePrompt(promptShape(assistant, scope, sent ? needsFor(sent) : undefined))
+}
+
+/**
+ * The sampling for one turn: the assistant's own, unless a skill in use sets
+ * a temperature (see @shared/skills skillTemperature). Only what they typed
+ * counts, the same as for which skills came up.
+ */
+function turnOptions(assistant: Assistant, messages: ChatRequest['messages']): Assistant['options'] {
+  const stamped = messages.some((m) => m.role === 'user' && typeof m.sentAt === 'number')
+  const said = messages
+    .filter((m) => m.role === 'user' && (!stamped || typeof m.sentAt === 'number'))
+    .map((m) => (typeof m.content === 'string' ? m.content : ''))
+  const warm = skills?.temperatureFor(said)
+  return typeof warm === 'number' ? { ...assistant.options, temperature: warm, top_p: 0.95 } : assistant.options
 }
 
 /**
@@ -1283,7 +1311,7 @@ function registerIpc(): void {
         sending,
         {
           thinking: assistant.thinking,
-          options: assistant.options,
+          options: turnOptions(assistant, req.messages),
           maxTurnMs: settings.get('maxTurnMs'),
           systemPrompt
         },
@@ -2184,6 +2212,44 @@ function registerIpc(): void {
     }
   }
 
+  /**
+   * The aim check before a pixel click (@shared/aim aimCheckPrompt): a
+   * close-up round the point, a cross on it, and one line back from a model
+   * that can see. Null - click where aimed - whenever it cannot be done.
+   */
+  async function aimCheck(at: { x: number; y: number }, why: string): Promise<{ x: number; y: number } | null> {
+    const own = activeModel()
+    const eye: CloudModel | null = seesMedia(own) ? (CLOUD_MODELS.find((m) => m.id === own) ?? null) : readyEye()
+    if (!eye) return null
+    const close = await closeUp(panel.liveWindow(), at.x, at.y)
+    if (!close) return null
+    const cx = Math.round((at.x - close.left) * close.scale)
+    const cy = Math.round((at.y - close.top) * close.scale)
+    const started = Date.now()
+    try {
+      const reply = await Promise.race([
+        cloud.complete(
+          eye.id,
+          [
+            {
+              role: 'user',
+              content: aimCheckPrompt(why, close.width, close.height, cx, cy, true),
+              images: [{ kind: 'image' as const, dataUrl: close.dataUrl, width: 0, height: 0, bytes: 0 }]
+            }
+          ],
+          { numPredict: 30, pictures: true }
+        ),
+        new Promise<null>((r) => setTimeout(() => r(null), 15_000))
+      ])
+      const read = readAimCheck(reply ?? '', close.width, close.height, true)
+      console.log(`[wumpy] aim check by ${eye.label} in ${Date.now() - started}ms: ${JSON.stringify((reply ?? '').trim().slice(0, 60))}`)
+      if (read.kind !== 'at') return null
+      return { x: Math.round(close.left + read.x / close.scale), y: Math.round(close.top + read.y / close.scale) }
+    } catch {
+      return null
+    }
+  }
+
   /** The screen, photographed here and read there. */
   async function lookFor(eye: CloudModel): Promise<string | null> {
     try {
@@ -2309,9 +2375,18 @@ function registerIpc(): void {
         `[wumpy] ${named.elements.length} named controls in ${JSON.stringify(named.window || 'an unnamed window')}`
       )
     }
+    /* Where each one is in the picture, so a click that has to be a pixel
+       can be read off a list instead of estimated from the image. */
+    const frame = lastShot()
+    const placed = frame
+      ? named.elements.map((e) => {
+          const at = toImage(frame, e.x, e.y)
+          return at ? { ...e, at } : e
+        })
+      : named.elements
     return {
       ...shot,
-      elements: named.elements,
+      elements: placed,
       window: named.window,
       /* How many there are, not just how many are listed: a list of 60 out of
          673 reads as "that is everything on screen", and the model then
@@ -2410,7 +2485,7 @@ function registerIpc(): void {
       (o): o is Order =>
         Boolean(o) && typeof o.said === 'string' && ['submit', 'pay', 'delete', 'enter'].includes(o.act)
     )
-    const result = await runPlan(plan, panel.liveWindow(), desktopSend, orders)
+    const result = await runPlan(plan, panel.liveWindow(), desktopSend, orders, aimCheck)
     /*
      * And then look again, always.
      *
@@ -2573,6 +2648,20 @@ function registerIpc(): void {
     reminders.add(Number(req?.at), String(req?.text ?? ''))
   )
   ipcMain.handle(IPC.remindersCancel, (_e, id: unknown) => reminders.cancel(String(id ?? '')))
+  samples = new SampleStore(app.getPath('userData'))
+  ipcMain.handle(IPC.samplesList, (_e, skill: unknown) => samples?.all(typeof skill === 'string' && skill ? skill : undefined) ?? [])
+  ipcMain.handle(IPC.samplesAdd, (_e, req: { skill?: unknown; note?: unknown; text?: unknown; name?: unknown }) =>
+    samples?.add(String(req?.skill ?? ''), String(req?.note ?? ''), String(req?.text ?? ''), typeof req?.name === 'string' ? req.name : undefined) ?? {
+      error: 'Samples are not ready yet.'
+    }
+  )
+  ipcMain.handle(IPC.samplesRemove, (_e, req: { skill?: unknown; which?: unknown }) =>
+    samples?.remove(String(req?.skill ?? ''), String(req?.which ?? '')) ?? 0
+  )
+  setDetectorLog((line) => console.log(line))
+  ipcMain.handle(IPC.detectorScore, (_e, texts: unknown) => detectAi(Array.isArray(texts) ? texts.map((t) => String(t ?? '')) : []))
+  ipcMain.handle(IPC.detectorFetched, () => detectorFetched())
+  ipcMain.handle(IPC.samplesForRun, (_e, req: { skill?: unknown; args?: unknown }) => samples?.forRun(String(req?.skill ?? ''), String(req?.args ?? '')) ?? '')
   /* After the panel has had a moment to load, so a late one also reaches the chat. */
   setTimeout(() => reminders.start(), 4000)
   app.on('before-quit', () => reminders.stop())
@@ -3701,6 +3790,13 @@ function fromOutside(argv: string[]): void {
   }
   if (argv.includes('--compare-voices')) {
     void compareVoices()
+    return
+  }
+  /* `--aim-check=<picture> --aim-what=<target>`: how the model points, asked
+     each way the aim check could ask it. See @shared/aim. */
+  if (argv.some((a) => a.startsWith('--aim-check='))) {
+    const arg = (name: string): string => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? ''
+    void aimProbe(arg('aim-check'), arg('aim-what'))
     return
   }
   if (argv.includes('--image-check')) {
@@ -5327,6 +5423,28 @@ const IMAGE_CHECK_PROMPTS = ['a red fox sitting in fresh snow, watercolour', 'a 
 const IMAGE_CANDIDATES: Array<{ id: string; url: string; body: (p: string) => Record<string, unknown> }> = IMAGE_MODELS.flatMap((m) =>
   (['wide', 'tall'] as const).map((shape) => ({ id: `${m.id} ${shape}`, url: m.url, body: (p: string) => m.body(p, shape) }))
 )
+
+async function aimProbe(file: string, what: string): Promise<void> {
+  const say = (line: string): void => console.log(`[aim-check] ${line}`)
+  const own = activeModel()
+  const eye: CloudModel | null = seesMedia(own) ? (CLOUD_MODELS.find((m) => m.id === own) ?? null) : readyEye()
+  if (!eye) return say('no model that sees')
+  const img = nativeImage.createFromPath(file)
+  const { width, height } = img.getSize()
+  const dataUrl = `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
+  const ways: Record<string, string> = {
+    pixels: aimCheckPrompt(what, width, height, Math.round(width / 2), Math.round(height / 2)),
+    grid: aimCheckPrompt(what, width, height, Math.round(width / 2), Math.round(height / 2), true)
+  }
+  for (const [name, prompt] of Object.entries(ways)) {
+    for (let i = 0; i < 4; i++) {
+      const reply = await cloud
+        .complete(eye.id, [{ role: 'user', content: prompt, images: [{ kind: 'image' as const, dataUrl, width: 0, height: 0, bytes: 0 }] }], { numPredict: 30, pictures: true })
+        .catch((err) => `error ${String(err).slice(0, 80)}`)
+      say(`${eye.label} ${name} #${i + 1}: ${JSON.stringify((reply ?? '').trim().slice(0, 60))} -> ${JSON.stringify(readAimCheck(reply ?? '', width, height, name === 'grid'))}`)
+    }
+  }
+}
 
 async function imageCheck(): Promise<void> {
   const say = (l: string): void => console.log(`[wumpy] image check: ${l}`)

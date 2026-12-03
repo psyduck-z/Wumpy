@@ -14,7 +14,7 @@ import {
   type Step
 } from '@shared/steps'
 import { interference, parseGuard, rebase, windowMoved, type Guard } from '@shared/guard'
-import { aimNote, remember, repeats, type Aim } from '@shared/aim'
+import { aimNote, remember, repeats, snapClick, type Aim } from '@shared/aim'
 import { breaks, controlAt, isEnter, refusal, type Order } from '@shared/forbid'
 
 /**
@@ -223,7 +223,7 @@ export async function visibleElements(
   limit = 60,
   filter = ''
 ): Promise<{
-  elements: Array<{ name: string; role: string; x: number; y: number }>
+  elements: Array<{ name: string; role: string; x: number; y: number; w?: number; h?: number }>
   window: string
   /** How many usable controls the window has, not just how many are listed. */
   total: number
@@ -267,7 +267,12 @@ export async function runPlan(
   panel: BrowserWindow | null,
   send: (command: string, timeoutMs?: number) => Promise<string>,
   /** What the user said not to do (@shared/forbid): a step that would is not run. */
-  orders: readonly Order[] = []
+  orders: readonly Order[] = [],
+  /**
+   * The aim check (@shared/aim aimCheckPrompt): a close-up of where a pixel
+   * click will land, looked at before it is sent. Null to click as aimed.
+   */
+  refine?: (at: { x: number; y: number }, why: string) => Promise<{ x: number; y: number } | null>
 ): Promise<PlanResult> {
   const frame = lastShot()
   /*
@@ -410,7 +415,25 @@ export async function runPlan(
     }
 
     const label = describe(step)
-    const reply = await oneStep(step, frame, panel, send)
+    /* A near miss of a control, moved onto it (@shared/aim snapClick).
+       Read fresh for each click: the last step may have changed the screen. */
+    let aimAt: { x: number; y: number } | undefined
+    if (step.kind === 'click' && step.button === 'left' && frame) {
+      const at = toScreen(frame, step.x, step.y)
+      const snapped = snapClick((await visibleElements(send, 200).catch(() => ({ elements: [] }))).elements, at.x, at.y)
+      if (snapped.onto) {
+        aimAt = { x: snapped.x, y: snapped.y }
+        log(`[do] click ${at.x},${at.y} was just off ${JSON.stringify(snapped.onto)}; moved to its centre ${snapped.x},${snapped.y}`)
+      } else if (refine) {
+        const why = plan.steps.length > 1 ? `${plan.reason} (this is the click in step ${plan.steps.indexOf(step) + 1} of ${plan.steps.length})` : plan.reason
+        const better = await refine(at, why).catch(() => null)
+        if (better && (better.x !== at.x || better.y !== at.y)) {
+          aimAt = better
+          log(`[do] the close-up says ${at.x},${at.y} is off target; clicking ${better.x},${better.y}`)
+        }
+      }
+    }
+    const reply = await oneStep(step, frame, panel, send, aimAt)
     const ok = OK.test(reply) || reply === 'waited'
     ran.push({ step: label, ok, detail: moved ? `${reply} - ${moved}` : reply })
     log(`[do] ${label} -> ${reply}`)
@@ -586,7 +609,8 @@ async function oneStep(
   step: Step,
   frame: ReturnType<typeof lastShot>,
   panel: BrowserWindow | null,
-  send: (command: string, timeoutMs?: number) => Promise<string>
+  send: (command: string, timeoutMs?: number) => Promise<string>,
+  aimAt?: { x: number; y: number }
 ): Promise<string> {
   switch (step.kind) {
     case 'wait':
@@ -602,7 +626,7 @@ async function oneStep(
     }
     case 'click': {
       if (!frame) return 'CLICK FAILED no-screenshot'
-      const at = toScreen(frame, step.x, step.y)
+      const at = aimAt ?? toScreen(frame, step.x, step.y)
       return throughThePanel(panel, () =>
         send(`CLICK ${at.x} ${at.y} ${step.button} ${step.times}`)
       )

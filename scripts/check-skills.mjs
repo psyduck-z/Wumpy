@@ -241,7 +241,7 @@ check('a skill can carry its argument hint', store.save({ name: 'standup', body:
   check('skills join the command list', /return skillSpecs\.length \? \[\.\.\.COMMANDS, \.\.\.skillSpecs\] : COMMANDS/.test(cmds) && /return allCommands\(\)\.find\(\(c\) => matches\(c, n\)\)/.test(cmds), true)
   check('but never take over one of the app\'s own', /!taken\.has\(s\.name\)/.test(cmds), true)
   check('/skill <name> runs one anyway', /name: 'skill',/.test(cmds), true)
-  check('a skill command sends the skill, showing what was typed', /chat\.send\(skillPrompt\(skill, action\.args\), shown\)/.test(app), true)
+  check('a skill command sends the skill, showing what was typed', /const prompt = skillPrompt\(skill, [^\n]+\n\s*chat\.send\(kept \? [^\n]+, shown, files\)/.test(app), true)
   check('the list is read when the panel comes up', /refresh\(\)\s*const offShown = window\.wumpy\.panel\.onShown\(refresh\)/.test(app), true)
   check('and when a chat saves one', /if \(skills\.length\) void window\.wumpy\.skills\.list\(\)\.then\(setSkillCommands\)/.test(read('src/renderer/src/saves.ts')), true)
   check('the palette hears about them', /useSyncExternalStore\(onCommandsChanged, commandsSeen\)/.test(read('src/renderer/src/components/Composer.tsx')), true)

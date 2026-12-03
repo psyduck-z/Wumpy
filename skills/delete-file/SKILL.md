@@ -19,7 +19,7 @@ Only if nothing in the chat matches: search the likely folder (`ls -t ~/Download
 
 Send it to the bin, so a mistake can be undone:
 
-- Linux: `gio trash "<full path>" && ls "<full path>" 2>&1` - the second half should say "No such file".
+- Linux: `gio trash "<full path>" && test ! -e "<full path>" && echo "gone"` - prints "gone" when it is in the bin and no longer there.
 - Windows: `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('<full path>', 'OnlyErrorDialogs', 'SendToRecycleBin'); Test-Path '<full path>'` - should print False.
 
 One exact path per command. Never a wildcard, never a folder unless they said the folder, never `rm -rf`.

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ReflectReview } from '@shared/reflect'
 import type { Reminder } from '@shared/reminders'
+import type { Sample } from '@shared/samples'
 import { IPC } from '@shared/types'
 import type { LinkCheck } from '@shared/links'
 import type { ProbeResult } from '@shared/probe'
@@ -159,6 +160,19 @@ const api = {
     cancel: (id: string): Promise<number> => ipcRenderer.invoke(IPC.remindersCancel, id),
     onDue: (cb: (r: Reminder & { late: boolean }) => void) => on<Reminder & { late: boolean }>(IPC.reminderDue, cb),
     onChanged: (cb: () => void) => on<null>(IPC.remindersChanged, () => cb())
+  },
+  samples: {
+    list: (skill?: string): Promise<Sample[]> => ipcRenderer.invoke(IPC.samplesList, skill ?? ''),
+    add: (skill: string, note: string, text: string, name?: string): Promise<Sample | { error: string }> =>
+      ipcRenderer.invoke(IPC.samplesAdd, { skill, note, text, name }),
+    /** The n-th for a skill as listed, or 'all'; how many went. */
+    remove: (skill: string, which: string): Promise<number> => ipcRenderer.invoke(IPC.samplesRemove, { skill, which }),
+    forRun: (skill: string, args: string): Promise<string> => ipcRenderer.invoke(IPC.samplesForRun, { skill, args })
+  },
+  detector: {
+    /** The chance each text was written by a model, 0 to 1; see main/detector.ts. */
+    score: (texts: string[]): Promise<{ ok: true; scores: number[] } | { ok: false; error: string }> => ipcRenderer.invoke(IPC.detectorScore, texts),
+    fetched: (): Promise<boolean> => ipcRenderer.invoke(IPC.detectorFetched)
   },
   gallery: {
     /** Every kept picture, newest first, with thumbnails. */

@@ -57,6 +57,13 @@ export interface Skill {
   command?: false
   /** Other names it answers to out loud: "explain like I'm five" for eli5. */
   aliases?: string[]
+  /**
+   * How adventurous the wording is while it is in use, 0 to 1.5. Wumpy
+   * answers at 0.4, which is right for facts and commands and wrong for
+   * a rewrite meant to read as a person's: the likeliest next word every
+   * time is exactly what an AI detector measures. See skillTemperature.
+   */
+  temperature?: number
 }
 
 /** A skill as the panel lists it: enough for the command palette and /skills. */
@@ -112,6 +119,8 @@ export function parseSkill(fallback: string, text: string): Skill {
   if (aliases.length) skill.aliases = aliases
   if (/^(true|yes)$/i.test(fields['disable-model-invocation'] ?? '')) skill.auto = false
   if (/^(false|no)$/i.test(fields['user-invocable'] ?? '')) skill.command = false
+  const warm = Number(fields.temperature)
+  if (fields.temperature && Number.isFinite(warm)) skill.temperature = Math.min(1.5, Math.max(0, warm))
   return skill
 }
 
@@ -127,6 +136,7 @@ export function skillFile(s: Skill): string {
     ...(s.aliases?.length ? [`aliases: ${s.aliases.map(one).join(', ')}`] : []),
     ...(s.auto === false ? ['disable-model-invocation: true'] : []),
     ...(s.command === false ? ['user-invocable: false'] : []),
+    ...(typeof s.temperature === 'number' ? [`temperature: ${s.temperature}`] : []),
     '---',
     s.body.trim(),
     ''
@@ -144,6 +154,20 @@ export function shortly(description: string): string {
   return first.length > 90 ? `${first.slice(0, 87).trimEnd()}…` : first
 }
 
+/*
+ * $ARGUMENTS, unless written \$ARGUMENTS: a skill ABOUT skills has to be
+ * able to name the placeholder without it being filled in. skill-creator
+ * says "put what changes where $ARGUMENTS goes", and filling that in turned
+ * a request to make a status-update skill into "Turn turn my rough meeting
+ * notes ... into a short, manager-ready weekly status update".
+ */
+const PLACEHOLDER = /(?<!\\)\$ARGUMENTS/
+
+/** The body with what was asked put in place of $ARGUMENTS, and \$ARGUMENTS left as the word. */
+export function fillArguments(body: string, said: string): string {
+  return body.replace(/(?<!\\)\$ARGUMENTS/g, () => said).replace(/\\\$ARGUMENTS/g, '$ARGUMENTS')
+}
+
 /**
  * The message a skill command sends: the instructions, and what it was run
  * on - into $ARGUMENTS where the skill says, at the end where it does not,
@@ -154,8 +178,8 @@ export function shortly(description: string): string {
 export function skillPrompt(s: Skill, args: string): string {
   const said = (args ?? '').trim()
   const body = s.body.length > MAX_SKILL_CHARS ? `${s.body.slice(0, MAX_SKILL_CHARS)}${LF}…(cut short)` : s.body
-  const placed = body.includes('$ARGUMENTS')
-  const filled = placed ? body.split('$ARGUMENTS').join(said || '(nothing given)') : body
+  const placed = PLACEHOLDER.test(body)
+  const filled = fillArguments(body, said || '(nothing given)')
   return [
     `${SKILL_RUN}${s.name} — ${shortly(s.description)}. Follow its instructions for this, and keep`,
     'following them for the rest of this task, until I clearly move on to something else.',
@@ -245,6 +269,26 @@ export function activeSkills(skills: readonly Skill[], said: readonly string[]):
 }
 
 /**
+ * The temperature this turn is answered at, when a skill that sets one is
+ * what the last two things they said were about: run as its command, or
+ * brought up by one of its words. Two, so "make it more casual" after a
+ * /humanize is answered the same way; no more, so a chat that humanized
+ * one paragraph does not answer every question after it at 1.0.
+ */
+export function skillTemperature(skills: readonly Skill[], said: readonly string[]): number | undefined {
+  const recent = said.slice(-2)
+  const temps = skills
+    .filter((s) => typeof s.temperature === 'number')
+    .filter(
+      (s) =>
+        recent.some((t) => t.startsWith(`${SKILL_RUN}${s.name} `)) ||
+        (s.auto !== false && recent.some((t) => !t.startsWith(SKILL_RUN) && s.triggers.some((w) => says(t, w))))
+    )
+    .map((s) => s.temperature as number)
+  return temps.length ? Math.max(...temps) : undefined
+}
+
+/**
  * What the model is told: one line listing every skill, the whole of each
  * one in use, and - when they are talking about skills - how to make one.
  */
@@ -266,7 +310,7 @@ export function skillFacts(skills: readonly Skill[], said: readonly string[], fo
     )
   }
   for (const s of activeSkills(skills, said)) {
-    const whole = s.body.split('$ARGUMENTS').join('what they asked about')
+    const whole = fillArguments(s.body, 'what they asked about')
     const body = whole.length > MAX_SKILL_CHARS ? `${whole.slice(0, MAX_SKILL_CHARS)}${LF}…(cut short)` : whole
     out.push(`- Skill "${s.name}" is in use, because it came up. Follow it:`, ...body.split(LF).map((l) => `    ${l}`))
   }

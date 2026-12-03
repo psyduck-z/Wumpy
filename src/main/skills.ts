@@ -13,8 +13,10 @@ import { writeAtomic } from './atomic'
 import { BUILTIN_SKILLS, RETIRED_SKILLS } from '@shared/builtinskills'
 import {
   MAX_SKILL_CHARS,
+  activeSkills,
   parseSkill,
   skillFacts,
+  skillTemperature,
   skillFile,
   skillName,
   type Skill,
@@ -263,5 +265,15 @@ export class SkillStore {
   /** The lines for this turn's facts, from everything they have said in the chat. */
   forPrompt(said: readonly string[], lastReply = ''): string[] {
     return skillFacts(this.list(), said, this.dir, lastReply)
+  }
+
+  /** The skills one of whose words is in `text`: "grade my essay" is grade. */
+  triggeredBy(text: string): string[] {
+    return activeSkills(this.list(), [text]).map((s) => s.name)
+  }
+
+  /** A skill's own temperature, when one in use sets it. See skillTemperature. */
+  temperatureFor(said: readonly string[]): number | undefined {
+    return skillTemperature(this.list(), said)
   }
 }

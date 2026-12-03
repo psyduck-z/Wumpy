@@ -15,7 +15,7 @@ If nothing was said about what it should do, ask in one short question and wait.
 
 ## From this conversation
 
-When I ask to save what we just did as a skill, the method is already in the chat above. Take the steps that worked - not the false starts or the dead ends - and the corrections I made along the way, and write those as the method. Keep what will be true every time; put what changes each time (the file, the topic, the person) where $ARGUMENTS goes. Do not ask me to describe it again.
+When I ask to save what we just did as a skill, the method is already in the chat above. Take the steps that worked - not the false starts or the dead ends - and the corrections I made along the way, and write those as the method. Keep what will be true every time; put what changes each time (the file, the topic, the person) where \$ARGUMENTS goes. Do not ask me to describe it again.
 
 ## How
 
@@ -24,7 +24,7 @@ When I ask to save what we just did as a skill, the method is already in the cha
 3. Write the description as two things in one line: what it does, then "Use when ..." with the situations and phrasings that should bring it in. The description is what decides when it is used, so make it specific.
 4. Pick two to five triggers: phrases a person actually says when they need it.
 5. Write the instructions:
-   - a title, and one line saying what to do with $ARGUMENTS;
+   - a title, and one line saying what to do with \$ARGUMENTS;
    - "## How": the method, as numbered steps;
    - "## Rules": the few things that stop the predictable failure;
    - the shape of the answer: headings, length, what comes first.

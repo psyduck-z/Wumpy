@@ -722,6 +722,13 @@ export function toScreen(frame: ShotFrame, x: number, y: number): { x: number; y
   }
 }
 
+/** The other way: a screen point as a pixel in the screenshot, or null when it is not on it. */
+export function toImage(frame: ShotFrame, x: number, y: number): [number, number] | null {
+  const ix = Math.round(((x - frame.displayX) * frame.imageWidth) / frame.displayWidth)
+  const iy = Math.round(((y - frame.displayY) * frame.imageHeight) / frame.displayHeight)
+  return ix >= 0 && iy >= 0 && ix < frame.imageWidth && iy < frame.imageHeight ? [ix, iy] : null
+}
+
 /** True when the point is inside the image the model was shown. */
 export function onShot(frame: ShotFrame, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < frame.imageWidth && y < frame.imageHeight

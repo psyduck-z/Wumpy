@@ -122,7 +122,7 @@ const app = readFileSync('src/renderer/src/App.tsx', 'utf8')
 const main = readFileSync('src/main/index.ts', 'utf8')
 check('main checks every step before running it', /breaks\(\{ presses, enter:/.test(input) && input.indexOf('breaks({') < input.indexOf('await oneStep('), true)
 check('the plan is sent with what was forbidden', /desktop\.run\(body, standingOrders\(/.test(app), true)
-check('main passes them to the runner', /runPlan\(plan, panel\.liveWindow\(\), desktopSend, orders\)/.test(main), true)
+check('main passes them to the runner', /runPlan\(plan, panel\.liveWindow\(\), desktopSend, orders(?:, aimCheck)?\)/.test(main), true)
 check('both automatic reports carry the task', (app.match(/\.\.\.taskLines\(chatRef\.current\.messages\)/g) ?? []).length, 2)
 
 console.log(failed ? `\n${failed} forbid check(s) FAILED` : '\nwhat the user forbids is held to')
