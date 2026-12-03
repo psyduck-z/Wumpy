@@ -28,6 +28,7 @@ import {
   isSearchEngine,
   looksLikeUrl,
   SEARCH_ENGINES,
+  actsOnPage,
   type LinkApproval
 } from '@shared/links'
 import { clippedOutput, commandFeedback } from '@shared/parsefail'
@@ -134,7 +135,10 @@ import { parseReminder, reminderAsk, whenLabel } from '@shared/reminders'
 import { readSampleArg, sampleList } from '@shared/samples'
 import { aiTells, detectorNote, DETECTOR_FLAG, passages, percent, rewrittenPart, tellsNote } from '@shared/aitells'
 import { withoutKept } from '@shared/kept'
+import { UNCHANGED_NOTE } from '@shared/change'
 
+/** How long a page gets to load before Wumpy looks at it for the next step. */
+const PAGE_LOAD_MS = 3500
 /** The automatic message a humanize check sends, and how its rounds are counted. */
 const HUMAN_CHECK = 'Checked the rewrite:'
 /** Asking for humanize in words rather than by command: the skill's own triggers. */
@@ -1066,7 +1070,7 @@ function namedControls(shot: Attachment): string[] {
   /* No names to press, so any click is a pixel: at least say what the pixels are. */
   if (list.length === 0)
     return shot.picture !== false && shot.width > 0
-      ? ['', `The screenshot is ${shot.width}x${shot.height} pixels: a click is x,y in those pixels, from 0,0 at its top-left.`]
+      ? ['', 'A click is x,y on a 0 to 1000 grid over the screenshot: 0,0 its top-left, 1000,1000 its bottom-right.']
       : []
   /*
    * And WHICH window they are in, because once they were the wrong ones.
@@ -1112,10 +1116,9 @@ function namedControls(shot: Attachment): string[] {
     '',
     ...(placed
       ? [
-          `The screenshot is ${shot.width}x${shot.height} pixels; x runs from 0 at the left edge to ${shot.width - 1}, y from 0 at the`,
-          `top to ${shot.height - 1}. These ${list.length} controls are on screen right now${where}, each with its exact centre in`,
-          'the screenshot as x,y. PRESS one by name; when a click must be a pixel, use the centre given here,',
-          'not one estimated from the picture:'
+          'Points are x,y on a 0 to 1000 grid over the screenshot: 0,0 its top-left, 1000,1000 its bottom-right.',
+          `These ${list.length} controls are on screen right now${where}, each with its exact centre on that grid.`,
+          'PRESS one by name; when a click must be a point, use the centre given here, not one estimated from the picture:'
         ]
       : [`These ${list.length} controls are on screen right now${where}. PRESS one by name rather than guessing a pixel:`]),
     ...list.map((e) => `  ${e.role}: ${JSON.stringify(e.name)}${placed && e.at ? ` at ${e.at[0]},${e.at[1]}` : ''}`),
@@ -1230,6 +1233,8 @@ function namedControls(shot: Attachment): string[] {
           ? 'No picture was taken - you cannot read one. These are the controls on screen now.'
           : '',
       ...(after ? namedControls(after) : []),
+      /* Measured: a click that missed, a page that did not move, and "Done". */
+      ...(after?.unchanged ? ['', UNCHANGED_NOTE] : []),
       /* Their request and their "don't"s, so twelve reports in they are still in front of it. */
       ...taskLines(chatRef.current.messages),
       /* Last, and in this order: where it has been, that it is back
@@ -1350,10 +1355,39 @@ function namedControls(shot: Attachment): string[] {
    * nothing to report to it - and telling it "opened example.com" invited it to
    * narrate what the page said, which it could not possibly know.
    */
-  const onOpened = useCallback((result: LinkResult) => {
-    if (result.opened) record('open', result.host)
-    chatRef.current.notify(openedLine(result))
-  }, [])
+  const onOpened = useCallback(
+    (result: LinkResult) => {
+      if (result.opened) record('open', result.host)
+      chatRef.current.notify(openedLine(result))
+      /*
+       * "open X and click Y": the open is only the first half. Nothing comes
+       * back from opening a page, so on its own the model stopped there with
+       * "tell me when it's loaded". Once the page has had time to load, look
+       * at the screen and hand that back, and the model does the click. Once
+       * per thing they typed, and only when they asked for an action on the
+       * page (@shared/links actsOnPage).
+       */
+      if (!result.opened || !canSeeScreen) return
+      const asked = chatRef.current.messages.findLast((m) => m.role === 'user' && !m.automatic && !m.local)
+      if (!asked || !actsOnPage(asked.content) || lookedAfterOpen.current.has(asked.id)) return
+      lookedAfterOpen.current.add(asked.id)
+      void (async () => {
+        await new Promise((r) => setTimeout(r, PAGE_LOAD_MS))
+        for (let waited = 0; chatRef.current.streaming && waited < 30_000; waited += 250) await new Promise((r) => setTimeout(r, 250))
+        if (chatRef.current.streaming) return
+        const latest = chatRef.current.messages.findLast((m) => m.role === 'user' && !m.automatic && !m.local)
+        if (latest?.id !== asked.id) return
+        try {
+          await onScreenCaptured(await captureScreen())
+        } catch {
+          /* No look: the reply already says the page is open. */
+        }
+      })()
+    },
+    [canSeeScreen, captureScreen, onScreenCaptured]
+  )
+  /** The typed messages whose page has already been looked at once it opened. */
+  const lookedAfterOpen = useRef(new Set<string>())
 
   /**
    * How many commands have run unattended since the user last typed.
@@ -3878,6 +3912,8 @@ function namedControls(shot: Attachment): string[] {
     if (!answer) return
     const original = said.replace(/^\s*\/\S+\s*/, '')
     const rewrite = rewrittenPart(withoutKept(answer.content))
+    /* "What text should I humanize?" is a question back, not a rewrite: nothing to score. */
+    if (rewrite.split(/\s+/).filter(Boolean).length < 25 && /\?\s*$/.test(rewrite)) return
     const tells = aiTells(rewrite, original)
     const rounds = after.filter((m) => m.automatic && m.content.startsWith(HUMAN_CHECK)).length
     const tries = [...after.filter((m) => m.role === 'assistant' && humanScores.current.has(m.id))]

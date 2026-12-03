@@ -133,7 +133,14 @@ check('an unshrunk shot maps one to one', S.toScreen(SMALL, 640, 400), { x: 640,
 
 check('a point on the image is on the image', S.onShot(SECOND, 0, 0), true)
 check('the last pixel is still on it', S.onShot(SECOND, 1567, 881), true)
-check('one past the edge is not', S.onShot(SECOND, 1568, 0), false)
+/* The grid's far corner is 1000,1000 inclusive: the model says "1000" for the edge. */
+check('the far edge itself is on it', S.onShot(SECOND, 1568, 0), true)
+check('one past the far edge is not', S.onShot(SECOND, 1569, 0), false)
+const GRIDDED = { ...PRIMARY, imageWidth: S.GRID, imageHeight: S.GRID }
+check('on the grid, the middle is the middle of the screen', S.toScreen(GRIDDED, 500, 500), { x: 960, y: 540 })
+check('and 1000,1000 is the last pixel, not one past it', S.toScreen(GRIDDED, 1000, 1000), { x: 1919, y: 1079 })
+check('a + button the model put at 412,38 lands on it (789,41)', S.toScreen(GRIDDED, 412, 38), { x: 791, y: 41 })
+check('every look sets the frame to the grid', /imageWidth: GRID,\s*imageHeight: GRID/.test(readFileSync('src/main/screen.ts', 'utf8')), true)
 check('and nor is a negative', S.onShot(SECOND, -1, 5), false)
 
 /* ------------------------------------- typing must be aimed by a click */
@@ -202,7 +209,7 @@ check('the prompt exists', /DESKTOP_PROMPT/.test(assistant), true)
 const desktop = assistant.slice(assistant.indexOf('export const DESKTOP_PROMPT'))
 check('it says to look first', /LOOK FIRST/.test(desktop), true)
 check('it says to look again between steps', /LOOK AGAIN BETWEEN STEPS/.test(desktop), true)
-check('it says coordinates are the screenshot you saw', /pixels in the SCREENSHOT/.test(desktop), true)
+check('it says coordinates are a 0-1000 grid over the screenshot', /0-1000 GRID over the last screenshot/.test(desktop), true)
 check('it stops at passwords', /password/i.test(desktop), true)
 check('and forbids the old refusal outright', /Never say you cannot reach their browser/.test(desktop), true)
 check('and the prompt says a click is not aim', /A CLICK IS NOT AIM/.test(desktop), true)

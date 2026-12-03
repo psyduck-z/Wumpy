@@ -126,7 +126,7 @@ import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
-import { readPlan, toImage } from '@shared/steps'
+import { aimShortcuts, readPlan, toImage } from '@shared/steps'
 import type { Order } from '@shared/forbid'
 import type { VersionInfo } from '@shared/version'
 import { readBuild, type Build } from '@shared/build'
@@ -150,7 +150,8 @@ import type { CloudModel, ProviderId } from '@shared/cloud'
 import { checkLink, DEFAULT_ENGINE, isSearchEngine } from '@shared/links'
 import { POLISH_PROMPT, polishAcceptable, tidyTranscript } from '@shared/dictation'
 import { captureConsole, log, logPath } from './log'
-import { captureScreen, closeUp, lastShot } from './screen'
+import { captureScreen, closeUp, lastLook, lastShot } from './screen'
+import { clicked, unchanged } from '@shared/change'
 import { aimCheckPrompt, readAimCheck } from '@shared/aim'
 import { Stretcher } from '@shared/stretch'
 import { forMagpie } from '@shared/voicetext'
@@ -2233,7 +2234,10 @@ function registerIpc(): void {
           [
             {
               role: 'user',
-              content: aimCheckPrompt(why, close.width, close.height, cx, cy, true),
+              /* Always asked for the target's centre, never "is it on?": on a link
+                 clicked 10px below its words that question got ON four times
+                 out of four, and the centre came back right four times. */
+              content: aimCheckPrompt(why, close.width, close.height, cx, cy, true, true),
               images: [{ kind: 'image' as const, dataUrl: close.dataUrl, width: 0, height: 0, bytes: 0 }]
             }
           ],
@@ -2244,7 +2248,9 @@ function registerIpc(): void {
       const read = readAimCheck(reply ?? '', close.width, close.height, true)
       console.log(`[wumpy] aim check by ${eye.label} in ${Date.now() - started}ms: ${JSON.stringify((reply ?? '').trim().slice(0, 60))}`)
       if (read.kind !== 'at') return null
-      return { x: Math.round(close.left + read.x / close.scale), y: Math.round(close.top + read.y / close.scale) }
+      const moved = { x: Math.round(close.left + read.x / close.scale), y: Math.round(close.top + read.y / close.scale) }
+      console.log(`[wumpy] aim moved ${Math.round(Math.hypot(moved.x - at.x, moved.y - at.y))}px, to ${moved.x},${moved.y}`)
+      return moved
     } catch {
       return null
     }
@@ -2307,6 +2313,8 @@ function registerIpc(): void {
   }
 
   /** `asked` is the user pressing the card; `step` is the look after a plan. */
+  /** The title of the window the last look read: where a plan of shortcuts goes. */
+  let lastWindowSeen = ''
   async function shotWithNames(why: 'asked' | 'step' = 'asked'): Promise<Attachment> {
     /*
      * A model that cannot read a picture is not photographed.
@@ -2354,6 +2362,7 @@ function registerIpc(): void {
           JSON.stringify(named.window || 'an unnamed window') +
           (described ? `; ${eye?.label} described it in ${described.length} chars` : '')
       )
+      lastWindowSeen = named.window || ''
       return {
         kind: 'image',
         dataUrl: '',
@@ -2370,6 +2379,7 @@ function registerIpc(): void {
     const shot = await captureScreen(panel.liveWindow())
     console.log(`[wumpy] screen captured: ${shot.width}x${shot.height}, ${shot.bytes} bytes`)
     const named = await visibleNames()
+    lastWindowSeen = named.window || ''
     if (named.elements.length) {
       console.log(
         `[wumpy] ${named.elements.length} named controls in ${JSON.stringify(named.window || 'an unnamed window')}`
@@ -2477,7 +2487,8 @@ function registerIpc(): void {
         refused: 'Controlling the screen is turned off in settings (browserEnabled).'
       }
     }
-    const plan = readPlan(req.body)
+    /* Shortcuts alone go to the window the last look was of (@shared/steps aimShortcuts). */
+    const plan = aimShortcuts(readPlan(req.body), lastWindowSeen)
     /* What the user said not to do, read from their typed messages by the
        renderer (@shared/forbid). Only well-formed ones are kept; a malformed
        list can only ever forbid less, never permit more than no list. */
@@ -2485,6 +2496,8 @@ function registerIpc(): void {
       (o): o is Order =>
         Boolean(o) && typeof o.said === 'string' && ['submit', 'pay', 'delete', 'enter'].includes(o.act)
     )
+    /* The look the plan was made from, to tell afterwards whether it did anything. */
+    const before = lastLook()
     const result = await runPlan(plan, panel.liveWindow(), desktopSend, orders, aimCheck)
     /*
      * And then look again, always.
@@ -2494,8 +2507,21 @@ function registerIpc(): void {
      * every plan with a fresh screenshot makes the loop the user described -
      * look, act, look - the only loop there is.
      */
-    const after =
+    let after =
       result.refused === null && settings.get('screenEnabled') ? await shotWithNames('step') : null
+    /*
+     * And say so when a click changed nothing (@shared/change). Asked once
+     * more after a moment first, because a page that is still loading looks
+     * the same as a click that missed for the first second.
+     */
+    if (after && after.picture !== false && clicked(result.ran.map((r) => r.step)) && unchanged(before, lastLook())) {
+      await new Promise((r) => setTimeout(r, 1500))
+      after = await shotWithNames('step')
+      if (unchanged(before, lastLook())) {
+        console.log('[wumpy] the screen did not change after the click')
+        after = { ...after, unchanged: true }
+      }
+    }
     /* Clicks and keystrokes played into somebody else's app are the thing
        in here most worth being able to look up afterwards, so the line says
        how many steps and how many of them worked. The steps themselves are
@@ -3796,7 +3822,14 @@ function fromOutside(argv: string[]): void {
      each way the aim check could ask it. See @shared/aim. */
   if (argv.some((a) => a.startsWith('--aim-check='))) {
     const arg = (name: string): string => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? ''
-    void aimProbe(arg('aim-check'), arg('aim-what'))
+    void aimProbe(arg('aim-check'), arg('aim-what'), arg('aim-at'))
+    return
+  }
+  /* `--point-check=<screenshot> --point-targets=<json [{what, x, y}]>`:
+     how the model points at a whole screenshot, in pixels and on a grid. */
+  if (argv.some((a) => a.startsWith('--point-check='))) {
+    const arg = (name: string): string => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? ''
+    void pointProbe(arg('point-check'), arg('point-targets'))
     return
   }
   if (argv.includes('--image-check')) {
@@ -5424,26 +5457,78 @@ const IMAGE_CANDIDATES: Array<{ id: string; url: string; body: (p: string) => Re
   (['wide', 'tall'] as const).map((shape) => ({ id: `${m.id} ${shape}`, url: m.url, body: (p: string) => m.body(p, shape) }))
 )
 
-async function aimProbe(file: string, what: string): Promise<void> {
+async function aimProbe(file: string, what: string, at = ''): Promise<void> {
   const say = (line: string): void => console.log(`[aim-check] ${line}`)
   const own = activeModel()
   const eye: CloudModel | null = seesMedia(own) ? (CLOUD_MODELS.find((m) => m.id === own) ?? null) : readyEye()
   if (!eye) return say('no model that sees')
+  /* With --aim-at=x,y the close-up is taken live, as a real click would take
+     it, and saved to <picture> to be looked at; without, <picture> is read. */
+  const [ax, ay] = at.split(',').map(Number)
+  const close = at ? await closeUp(null, ax, ay) : null
+  if (at && !close) return say('no close-up')
+  if (close) writeFileSync(file, Buffer.from(close.dataUrl.split(',')[1], 'base64'))
   const img = nativeImage.createFromPath(file)
   const { width, height } = img.getSize()
-  const dataUrl = `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
+  const dataUrl = close?.dataUrl ?? `data:image/jpeg;base64,${img.toJPEG(85).toString('base64')}`
+  const cx = close ? Math.round((ax - close.left) * close.scale) : Math.round(width / 2)
+  const cy = close ? Math.round((ay - close.top) * close.scale) : Math.round(height / 2)
+  if (close) say(`cross at ${cx},${cy} of ${width}x${height}; a grid answer of x,y is screen ${close.left}+x/1000*${width / close.scale}`)
   const ways: Record<string, string> = {
-    pixels: aimCheckPrompt(what, width, height, Math.round(width / 2), Math.round(height / 2)),
-    grid: aimCheckPrompt(what, width, height, Math.round(width / 2), Math.round(height / 2), true)
+    grid: aimCheckPrompt(what, width, height, cx, cy, true),
+    centre: aimCheckPrompt(what, width, height, cx, cy, true, true)
   }
   for (const [name, prompt] of Object.entries(ways)) {
     for (let i = 0; i < 4; i++) {
       const reply = await cloud
         .complete(eye.id, [{ role: 'user', content: prompt, images: [{ kind: 'image' as const, dataUrl, width: 0, height: 0, bytes: 0 }] }], { numPredict: 30, pictures: true })
         .catch((err) => `error ${String(err).slice(0, 80)}`)
-      say(`${eye.label} ${name} #${i + 1}: ${JSON.stringify((reply ?? '').trim().slice(0, 60))} -> ${JSON.stringify(readAimCheck(reply ?? '', width, height, name === 'grid'))}`)
+      say(`${eye.label} ${name} #${i + 1}: ${JSON.stringify((reply ?? '').trim().slice(0, 60))} -> ${JSON.stringify(readAimCheck(reply ?? '', width, height, true))}`)
     }
   }
+}
+
+async function pointProbe(file: string, targetsJson: string): Promise<void> {
+  const say = (line: string): void => console.log(`[point-check] ${line}`)
+  const own = activeModel()
+  const eye: CloudModel | null = seesMedia(own) ? (CLOUD_MODELS.find((m) => m.id === own) ?? null) : readyEye()
+  if (!eye) return say('no model that sees')
+  const raw = nativeImage.createFromPath(file)
+  const img = raw.getSize().width > 1568 ? raw.resize({ width: 1568, quality: 'best' }) : raw
+  const { width, height } = img.getSize()
+  const k = width / raw.getSize().width
+  const dataUrl = `data:image/jpeg;base64,${img.toJPEG(80).toString('base64')}`
+  const targets = JSON.parse(targetsJson) as Array<{ what: string; x: number; y: number }>
+  const ways: Record<string, (what: string) => string> = {
+    pixels: (what) =>
+      `The screenshot is ${width}x${height} pixels: a click is x,y in those pixels, from 0,0 at its top-left.\nWhere would you click to: ${what}?\nAnswer with one line only: click X Y`,
+    grid: (what) =>
+      `Give positions in this screenshot as x,y on a 0 to 1000 grid: 0,0 is its top-left corner and 1000,1000 its bottom-right, whatever its size.\nWhere would you click to: ${what}?\nAnswer with one line only: click X Y`
+  }
+  for (const t of targets) {
+    const tx = t.x * k
+    const ty = t.y * k
+    for (const [name, prompt] of Object.entries(ways)) {
+      const errs: string[] = []
+      for (let i = 0; i < 3; i++) {
+        const reply = await cloud
+          .complete(eye.id, [{ role: 'user', content: prompt(t.what), images: [{ kind: 'image' as const, dataUrl, width: 0, height: 0, bytes: 0 }] }], { numPredict: 1500, pictures: true })
+          .catch((err) => `error ${String(err).slice(0, 60)}`)
+        const all = [...(reply ?? '').matchAll(/click\s*\(?\s*(\d{1,4})\D{1,3}(\d{1,4})/gi)]
+        const m = all[all.length - 1] ?? /(\d{1,4})\D{1,3}(\d{1,4})/.exec(reply ?? '')
+        if (!m) {
+          errs.push(`?${JSON.stringify((reply ?? '').slice(0, 30))}`)
+          continue
+        }
+        const [ax, ay] = [Number(m[1]), Number(m[2])]
+        const asPx = Math.round(Math.hypot(ax - tx, ay - ty) / k)
+        const asGrid = Math.round(Math.hypot((ax / 1000) * width - tx, (ay / 1000) * height - ty) / k)
+        errs.push(`${ax},${ay} px-err ${asPx} grid-err ${asGrid}`)
+      }
+      say(`${t.what} | ${name}: ${errs.join(' ; ')}`)
+    }
+  }
+  say('done')
 }
 
 async function imageCheck(): Promise<void> {

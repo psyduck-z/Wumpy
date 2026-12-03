@@ -450,6 +450,8 @@ export interface Attachment {
    * not on the list can still be found.
    */
   elementTotal?: number
+  /** A look after a click that found the screen exactly as before it (@shared/change). */
+  unchanged?: boolean
   /**
    * What a vision model saw, when the answering model cannot see.
    *

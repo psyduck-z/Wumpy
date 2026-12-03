@@ -469,7 +469,8 @@ def no_tree(verb, window):
         return out(f'{verb} FAILED no-accessibility (python-gobject with AT-SPI is not installed)')
     if not window:
         return out(f'{verb} FAILED no-window-to-act-on')
-    out(f"{verb} FAILED no-accessibility-tree {window.get('class', '?')} shows no names; restarting that app after Wumpy turned accessibility on usually fixes it")
+    # The window is still named: a plan of shortcuts is aimed at it by title.
+    out(f"{verb} FAILED no-accessibility-tree {window.get('class', '?')} shows no names; restarting that app after Wumpy turned accessibility on usually fixes it window={b64(window.get('title', ''))}")
 
 
 def elements(limit, filt):
@@ -513,6 +514,27 @@ def focus_window(window):
     if before and not near(cursor(), before):
         placed(before)  # Hyprland warped the pointer to it: ours, not theirs
     return ok
+
+
+def window_named(want):
+    """
+    Bring the window whose title or app holds `want` to the front, so a
+    shortcut that follows (ctrl+t, ctrl+w) goes to it and to nothing else.
+    The most recently used match; never Wumpy. On a workspace that is not
+    showing it is still found: they named it, so going there is what they
+    asked for.
+    """
+    w = want.strip().lower()
+    clients = [c for c in (hypr('clients') or []) if c.get('mapped', True) and not ours(c)]
+    match = [c for c in clients if w and (w in str(c.get('title', '')).lower() or w in str(c.get('class', '')).lower())]
+    if not match:
+        return out(f'WINDOW FAILED no-window {b64(want)}')
+    match.sort(key=lambda c: c.get('focusHistoryID', 99) if c.get('focusHistoryID', -1) >= 0 else 99)
+    win = match[0]
+    focus_window(win)
+    active = hypr('activewindow') or {}
+    ok = active.get('address') == win.get('address')
+    out(f"WINDOW {'ok' if ok else 'FAILED not-raised'} title={b64(win.get('title', ''))}")
 
 
 def take_focus(acc):
@@ -687,6 +709,11 @@ def command(line):
         if verb == 'KEY':
             times = int(bits[1]) if len(bits) > 1 and bits[1].isdigit() else 1
             return key(bits[0] if bits else '', times)
+        if verb == 'WINDOW':
+            try:
+                return window_named(unb64(rest))
+            except Exception:
+                return out('WINDOW FAILED not-base64')
         if verb == 'GUARD':
             return guard()
         if verb == 'FOCUSED':

@@ -291,7 +291,9 @@ check(
   /** What may follow a control list, because it is stale once the list is. */
   /* taskLines too: the newest report always carries the task and the
      user's "don't"s again, so an older report losing them loses nothing. */
-  const CUTTABLE = [/^\.\.\.taskLines\(/, /^\.\.\.\(trail\.length/, /^circling \?/, /^halted \?/]
+  /* And the "nothing on screen changed" note (@shared/change): it is about the
+     newest click only, so an older report losing it loses nothing either. */
+  const CUTTABLE = [/^\.\.\.taskLines\(/, /^\.\.\.\(trail\.length/, /^circling \?/, /^halted \?/, /^\.\.\.\(after\?\.unchanged/]
   const trailing = calls.filter(({ i }) => {
     /* Comments and blanks are not content - including the middle lines of a
        block comment, which in this file are prose and start with a word. */

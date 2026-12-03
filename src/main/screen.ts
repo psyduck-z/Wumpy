@@ -1,7 +1,8 @@
 import { desktopCapturer, nativeImage, screen, type BrowserWindow } from 'electron'
 import { execFile } from 'node:child_process'
 import type { Attachment } from '@shared/types'
-import type { ShotFrame } from '@shared/steps'
+import { GRID, type ShotFrame } from '@shared/steps'
+import { CELL, gridFrom, type Look } from '@shared/change'
 
 /**
  * What the last screenshot was of, so a click can be put back where it
@@ -28,6 +29,7 @@ export function lastShot(): ShotFrame | null {
 /** Forgotten when a chat is cleared, so a click cannot use yesterday's frame. */
 export function forgetShot(): void {
   lastFrame = null
+  look = null
 }
 
 /**
@@ -95,9 +97,10 @@ function displayFor(panel: BrowserWindow | null): Electron.Display {
  */
 const run = (cmd: string, args: string[]): Promise<Buffer | null> =>
   new Promise((resolve) =>
-    execFile(cmd, args, { encoding: 'buffer', maxBuffer: 96 * 1024 * 1024, timeout: 8000 }, (err, out) =>
+    execFile(cmd, args, { encoding: 'buffer', maxBuffer: 96 * 1024 * 1024, timeout: 8000 }, (err, out, errOut) => {
+      if (err) console.log(`[screen] ${cmd} failed: ${String(errOut || err.message).trim().slice(0, 200)}`)
       resolve(err ? null : (out as Buffer))
-    )
+    })
   )
 
 async function grimShot(): Promise<{ image: Electron.NativeImage; display: Electron.Display } | null> {
@@ -126,7 +129,57 @@ async function grimShot(): Promise<{ image: Electron.NativeImage; display: Elect
   return { image, display }
 }
 
+let lastScaled: Electron.NativeImage | null = null
+let look: Look | null = null
+
+export function lastLook(): Look | null {
+  return look
+}
+
+async function pointerNow(): Promise<{ x: number; y: number } | null> {
+  if (process.platform === 'linux' && process.env.HYPRLAND_INSTANCE_SIGNATURE) {
+    const out = await run('hyprctl', ['cursorpos', '-j'])
+    try {
+      const p = JSON.parse(String(out ?? '')) as { x?: number; y?: number }
+      return typeof p.x === 'number' && typeof p.y === 'number' ? { x: p.x, y: p.y } : null
+    } catch {
+      return null
+    }
+  }
+  try {
+    return screen.getCursorScreenPoint()
+  } catch {
+    return null
+  }
+}
+
 export async function captureScreen(panel: BrowserWindow | null): Promise<Attachment> {
+  const shot = await captureRaw(panel)
+  try {
+    const img = lastScaled
+    const frame = lastFrame
+    if (img && frame) {
+      const size = img.getSize()
+      const w = Math.max(1, Math.round(size.width / CELL))
+      const h = Math.max(1, Math.round(size.height / CELL))
+      const small = img.resize({ width: w, height: h, quality: 'good' })
+      const live = panel && !panel.isDestroyed() && panel.isVisible() ? panel.getBounds() : null
+      look = {
+        grid: gridFrom(new Uint8Array(small.toBitmap()), w, h),
+        perCell: frame.displayWidth / w,
+        displayX: frame.displayX,
+        displayY: frame.displayY,
+        pointer: await pointerNow(),
+        panel: live
+      }
+    }
+  } catch {
+    look = null
+  }
+  return shot
+}
+
+async function captureRaw(panel: BrowserWindow | null): Promise<Attachment> {
   const grim = await grimShot()
   if (grim) return encode(grim.image, grim.display)
   const display = displayFor(panel)
@@ -167,6 +220,7 @@ function encode(shot: Electron.NativeImage, display: Electron.Display): Attachme
       : shot
   const jpeg = scaled.toJPEG(JPEG_QUALITY)
   const out = scaled.getSize()
+  lastScaled = scaled
   /*
    * bounds, not size: size is the display's dimensions and bounds carries
    * its position in the virtual desktop too. SetCursorPos takes the latter.
@@ -177,8 +231,9 @@ function encode(shot: Electron.NativeImage, display: Electron.Display): Attachme
     displayY: b.y,
     displayWidth: b.width,
     displayHeight: b.height,
-    imageWidth: out.width,
-    imageHeight: out.height
+    /* Clicks are said on the grid, not in this image's pixels: see @shared/steps GRID. */
+    imageWidth: GRID,
+    imageHeight: GRID
   }
   return {
     kind: 'image',

@@ -78,6 +78,12 @@ check('the question names the target and the cross', /centre of the red cross, a
 check('on the grid, the cross is said on the grid too', /at 500,500\./.test(A.aimCheckPrompt('x', 768, 512, 384, 256, true)), true)
 check('and the answer comes back in close-up pixels', A.readAimCheck('AT 612,375', 768, 512, true), { kind: 'at', x: 470, y: 192 })
 check('a grid answer past 1000 is no opinion', A.readAimCheck('AT 1200,375', 1536, 512, true), { kind: 'none' })
+/* Measured on a link clicked 10px under its words: "is the cross on it?" got
+   ON four times of four; "where is its centre?" got the middle of the words
+   four times of four. So the live check asks only the second. */
+const centre = A.aimCheckPrompt('click Learn more', 768, 512, 384, 256, true, true)
+check('the live check asks for the centre, not yes or no', !/^ON -/m.test(centre) && /Give it even if the cross looks close/.test(centre), true)
+check('and the click path uses that one', /aimCheckPrompt\(why, close\.width, close\.height, cx, cy, true, true\)/.test(readFileSync('src/main/index.ts', 'utf8')), true)
 
 /* -------------------------------------------------- screen <-> picture */
 const frame = { displayX: 1280, displayY: 0, displayWidth: 1280, displayHeight: 800, imageWidth: 1568, imageHeight: 980 }
@@ -97,10 +103,10 @@ check('a humanized answer is scored', /window\.wumpy\.detector\.score\(\[rewrite
 check('and sent back at most twice', /rounds >= 2/.test(app), true)
 check('without the detector, the plain check still runs', /if \(!got\?\.ok\)[\s\S]{0,200}tells\.length/.test(app), true)
 check('a click is snapped before it is sent', /snapClick\([\s\S]{0,200}aimAt = \{ x: snapped\.x/.test(input) && /const at = aimAt \?\? toScreen/.test(input), true)
-check('the control list gives centres in picture pixels', /const at = toImage\(frame, e\.x, e\.y\)/.test(main) && /at \$\{e\.at\[0\]\},\$\{e\.at\[1\]\}/.test(app), true)
-check('and the picture’s size', /The screenshot is \$\{shot\.width\}x\$\{shot\.height\} pixels/.test(app), true)
+check('the control list gives centres on the click grid', /const at = toImage\(frame, e\.x, e\.y\)/.test(main) && /at \$\{e\.at\[0\]\},\$\{e\.at\[1\]\}/.test(app), true)
+check('and says what the grid is', (app.match(/0 to 1000 grid over the screenshot/g) ?? []).length, 2)
 
-check('the aim check asks on the grid', /aimCheckPrompt\(why, close\.width, close\.height, cx, cy, true\)/.test(main) && /readAimCheck\(reply \?\? '', close\.width, close\.height, true\)/.test(main), true)
+check('the aim check asks on the grid', /aimCheckPrompt\(why, close\.width, close\.height, cx, cy, true, true\)/.test(main) && /readAimCheck\(reply \?\? '', close\.width, close\.height, true\)/.test(main), true)
 check('a pixel click nothing snapped is looked at close up first', /else if \(refine\)[\s\S]{0,300}await refine\(at, why\)/.test(input), true)
 check('main hands the runner the aim check', /runPlan\(plan, panel\.liveWindow\(\), desktopSend, orders, aimCheck\)/.test(main), true)
 

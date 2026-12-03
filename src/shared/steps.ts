@@ -107,6 +107,13 @@ export type Step =
    * afterwards.
    */
   | { kind: 'paste'; text: string }
+  /**
+   * Bring a window to the front by its title or app, and say which one came:
+   * the aim a shortcut needs. `key ctrl+w` goes to whatever is in front, so
+   * "close only that tab" could only ever be done by guessing which window
+   * that was. After this it is known.
+   */
+  | { kind: 'window'; name: string }
   /*
    * Putting text in a named box, and proving it landed. One step.
    *
@@ -351,6 +358,16 @@ export function readPlan(raw: string): Plan {
         y: nums[1],
         notches: clamp(Math.round(nums[2]), -MAX_SCROLL, MAX_SCROLL)
       })
+      continue
+    }
+
+    if (verb === 'window') {
+      const name = rest.replace(/^["']|["']$/g, '').trim()
+      if (!name || name.length > 200) {
+        problems.push(`window needs the title or app of a window: ${text}`)
+        continue
+      }
+      steps.push({ kind: 'window', name })
       continue
     }
 
@@ -680,6 +697,8 @@ export function describe(step: Step): string {
         ? `${verb} ${JSON.stringify(step.name)} ${tail} ${JSON.stringify(short)} and check it`
         : `${verb} ${JSON.stringify(short)} ${tail} ${JSON.stringify(step.name)} and check it`
     }
+    case 'window':
+      return `Bring the ${JSON.stringify(step.name)} window to the front`
     case 'read':
       return `Read ${JSON.stringify(step.name)} back`
     case 'reveal':
@@ -702,13 +721,52 @@ export function describe(step: Step): string {
  * on a second monitor, and is the step whose absence puts every click on the
  * wrong screen.
  */
+/**
+ * A plan of nothing but shortcuts, aimed at the window the model last looked at.
+ *
+ * Measured: told `key ctrl+w` alone is refused and to put `window "<app>"`
+ * first, the model tried press, click, press, then opened the page again -
+ * never the step that works. But it was always looking at one window when it
+ * asked: the one the last look read. So the window step is put in front of
+ * the keys here, by that title, and the keys reach that window and nothing
+ * else. Typed text is not covered: a window is not a box.
+ */
+export function aimShortcuts(plan: Plan, lastWindow: string): Plan {
+  const first = plan.steps.findIndex((s) => s.kind === 'key')
+  if (first < 0 || !lastWindow.trim()) return plan
+  /* Typed text needs a named box, as before; and a plan already aimed is left as it is. */
+  if (plan.steps.some((s) => s.kind === 'type' || s.kind === 'paste')) return plan
+  const before = plan.steps.slice(0, first)
+  if (before.some((s) => s.kind === 'press' || s.kind === 'fill' || s.kind === 'caret' || s.kind === 'window')) return plan
+  /* Right before the first key, so a click that picks a tab comes first and
+     the keys still cannot leave the window the model was looking at. */
+  return { ...plan, steps: [...before, { kind: 'window', name: lastWindow.trim() }, ...plan.steps.slice(first)] }
+}
+
+/**
+ * The grid clicks are given on: 0,0 the screenshot's top-left, GRID,GRID its
+ * bottom-right, whatever its size in pixels.
+ *
+ * Measured on one screenshot, seven targets, three asks each: told to answer
+ * in pixels, Nemotron 3.5 Super VL, Nemotron Nano Omni and Step 5 answered on
+ * a 0-1000 grid every time - 21 of 21 for the first - which read as pixels
+ * put the click 290 to 610 pixels from the target; read as a grid, 1 to 20.
+ * GLM 5.3 answered in whichever it was asked for, and on the grid within 35.
+ * The main chat had been getting both, depending on the turn, which is why
+ * the same kind of click hit one time and missed by a third of the screen
+ * the next. So everything a model reads or writes about a point - the click
+ * itself, the centres in the control list, the "outside the screenshot"
+ * refusal - is on this grid, and the frame below maps it to the screen.
+ */
+export const GRID = 1000
+
 export interface ShotFrame {
   /** The display's work origin and size, in the coordinates SetCursorPos takes. */
   displayX: number
   displayY: number
   displayWidth: number
   displayHeight: number
-  /** The image the model was actually shown. */
+  /** The coordinates the model points in: GRID by GRID over the image it was shown. */
   imageWidth: number
   imageHeight: number
 }
@@ -716,9 +774,10 @@ export interface ShotFrame {
 export function toScreen(frame: ShotFrame, x: number, y: number): { x: number; y: number } {
   const kx = frame.displayWidth / frame.imageWidth
   const ky = frame.displayHeight / frame.imageHeight
+  /* GRID,GRID is the far corner: the last pixel of the display, not one past it. */
   return {
-    x: Math.round(frame.displayX + x * kx),
-    y: Math.round(frame.displayY + y * ky)
+    x: Math.round(frame.displayX + Math.min(x * kx, frame.displayWidth - 1)),
+    y: Math.round(frame.displayY + Math.min(y * ky, frame.displayHeight - 1))
   }
 }
 
@@ -731,5 +790,5 @@ export function toImage(frame: ShotFrame, x: number, y: number): [number, number
 
 /** True when the point is inside the image the model was shown. */
 export function onShot(frame: ShotFrame, x: number, y: number): boolean {
-  return x >= 0 && y >= 0 && x < frame.imageWidth && y < frame.imageHeight
+  return x >= 0 && y >= 0 && x <= frame.imageWidth && y <= frame.imageHeight
 }

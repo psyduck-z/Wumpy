@@ -10,7 +10,7 @@ temperature: 1
 
 Rewrite this the way one real person would write it: $ARGUMENTS
 
-If no text was given, ask for it in one line and wait.
+If that asks you to write something new instead ("write a paragraph about a creaking door", "an email to my landlord"), write it fresh by the same rules, at the length asked, and do not ask for text. Ask, in one line, only when nothing was given at all.
 
 ## Write like a person
 

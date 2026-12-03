@@ -1064,6 +1064,19 @@ internal static class Program
                 }
                 return;
             }
+            case "WINDOW":
+            {
+                /* Base64: a window title can hold anything. */
+                try
+                {
+                    UiTree.Window(System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(rest)));
+                }
+                catch (FormatException)
+                {
+                    Console.WriteLine("WINDOW FAILED not-base64");
+                }
+                return;
+            }
             case "VALUE":
             case "REVEAL":
             {

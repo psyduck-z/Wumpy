@@ -137,6 +137,33 @@ internal static class UiTree
         catch { return null; }
     }
 
+    /// <summary>
+    /// Bring the window whose title holds <paramref name="want"/> to the
+    /// front, so a shortcut that follows (ctrl+t, ctrl+w) goes to it and to
+    /// nothing else. The most recently used match, in z-order; never Wumpy.
+    /// Replies `WINDOW ok title=..`, or FAILED with why.
+    /// </summary>
+    public static void Window(string want)
+    {
+        var fg = GetForegroundWindow();
+        var first = fg == IntPtr.Zero ? IntPtr.Zero : GetWindow(fg, GW_HWNDFIRST);
+        for (var next = first; next != IntPtr.Zero; next = GetWindow(next, GW_HWNDNEXT))
+        {
+            if (Ours(next) || !IsWindowVisible(next)) continue;
+            if ((GetWindowLong(next, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) continue;
+            var text = new StringBuilder(512);
+            GetWindowText(next, text, text.Capacity);
+            var title = text.ToString();
+            if (title.Length == 0 || title.IndexOf(want, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            var won = Program.RaiseNow(next, 1500);
+            if (won) _lastForeign = next;
+            Console.WriteLine($"WINDOW {(won ? "ok" : "FAILED not-raised")} title={Encode(title)}");
+            return;
+        }
+        Console.WriteLine($"WINDOW FAILED no-window {Encode(want)}");
+    }
+
+    private const uint GW_HWNDFIRST = 0;
     private const uint GW_HWNDNEXT = 2;
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TOOLWINDOW = 0x00000080;

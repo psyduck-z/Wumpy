@@ -110,6 +110,30 @@ function typingIsAimed(steps: readonly Step[]): string | null {
     .slice(0, firstType)
     .some((s) => s.kind === 'press' || s.kind === 'fill' || s.kind === 'caret')
   if (aimed) return null
+  /*
+   * A WINDOW is aim for a shortcut, and only for a shortcut.
+   *
+   * `window "Chromium"` brings that window to the front and says which one
+   * came, so a `key ctrl+w` after it closes a tab THERE - which is what
+   * "open a tab, then close only that tab" needs, and what was refused
+   * outright before. Typed text is another matter: a window is not a box,
+   * and letters on a web page are shortcuts, so `type` and `paste` still
+   * need a named control.
+   */
+  const onlyKeys = steps.every((s) => s.kind !== 'type' && s.kind !== 'paste')
+  const windowed = steps.slice(0, firstType).some((s) => s.kind === 'window')
+  if (windowed && onlyKeys) return null
+  /* Measured: refused with the advice below, the model tried press, then a
+     click, then press again - five plans - and never the step that works.
+     Told it by name, with the line to write, a shortcut plan has its answer. */
+  if (onlyKeys) {
+    return (
+      'A shortcut goes to whatever window is in front, and nothing here says which that is. ' +
+      'Put its window in front first, by its title or app, then the keys: ' +
+      '`window "Chromium"` then `key ctrl+w`. That closes only the tab in front of that ' +
+      'window - after wumpy-open, the page it just opened.'
+    )
+  }
   const clicked = steps.slice(0, firstType).some((s) => s.kind === 'click')
   return clicked
     ? 'This types after a click at a coordinate, which is an estimate off a scaled ' +
@@ -322,8 +346,8 @@ export async function runPlan(
       !onShot(frame, step.x, step.y)
     ) {
       return refuse(
-        `${step.x}, ${step.y} is outside the screenshot ` +
-          `(${frame.imageWidth} by ${frame.imageHeight}). Look again and use what you see.`
+        `${step.x}, ${step.y} is outside the screenshot, which runs 0 to ${frame.imageWidth} ` +
+          `across and 0 to ${frame.imageHeight} down. Look again and use what you see.`
       )
     }
   }
@@ -936,6 +960,9 @@ async function oneStep(
         ? `PASTE ok chars=${step.text.length} ${put.note}`
         : `PASTE FAILED ${put.reply} ${put.note}`
     }
+    case 'window':
+      /* Linux and Windows helpers both answer `WINDOW ok title=<base64>`. */
+      return send(`WINDOW ${Buffer.from(step.name, 'utf8').toString('base64')}`, 6000)
     case 'reveal':
       return send(`REVEAL ${Buffer.from(step.name, 'utf8').toString('base64')}`, 6000)
     case 'scroll': {

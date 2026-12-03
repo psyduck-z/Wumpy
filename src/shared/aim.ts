@@ -162,7 +162,7 @@ export function snapClick(
  * that are pixels - a named press needs none - and only when nothing in the
  * accessibility tree already put the click on a control (snapClick).
  */
-export function aimCheckPrompt(why: string, width: number, height: number, cx: number, cy: number, grid = false): string {
+export function aimCheckPrompt(why: string, width: number, height: number, cx: number, cy: number, grid = false, centre = false): string {
   /* On a grid, everything is said on it: the cross too. */
   const gx = Math.round((cx / width) * 1000)
   const gy = Math.round((cy / height) * 1000)
@@ -173,8 +173,12 @@ export function aimCheckPrompt(why: string, width: number, height: number, cx: n
     `A click is about to land at the centre of the red cross, at ${grid ? `${gx},${gy}` : `${cx},${cy}`}. What the click is for: ${why.replace(/\s+/g, ' ').slice(0, 300) || 'not given'}.`,
     '',
     'Answer with one line only:',
-    'ON - if the centre of the cross is on the thing that click is meant to hit.',
-    `AT x,y - if that thing is elsewhere in this picture: its centre, ${grid ? 'on the 0 to 1000 grid' : "in this picture's pixels"}.`,
+    ...(centre
+      ? []
+      : ['ON - if the centre of the cross is on the thing that click is meant to hit.']),
+    centre
+      ? `AT x,y - the centre of that thing, ${grid ? 'on the 0 to 1000 grid' : "in this picture's pixels"}: for a link, the middle of its words. Give it even if the cross looks close.`
+      : `AT x,y - if that thing is elsewhere in this picture: its centre, ${grid ? 'on the 0 to 1000 grid' : "in this picture's pixels"}.`,
     'NOTHERE - if that thing is not in this picture at all, or you cannot tell.'
   ].join('\n')
 }

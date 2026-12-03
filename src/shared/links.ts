@@ -317,3 +317,23 @@ function stripMarkdown(text: string): string {
     .replace(/[.,;:)]+$/, '')
     .trim()
 }
+
+/**
+ * Whether what they asked goes on past opening the page: "open X and click
+ * Y", "go to X and sign in", "open X then type my name in the box".
+ *
+ * Reported: "open: https://... and click "I'm not a robot"" opened the page
+ * and stopped, with "tell me when it's loaded". Opening hands nothing back
+ * to the model, so it had nothing to carry on from. When this is true, Wumpy
+ * looks at the screen once the page has loaded and hands that back, and the
+ * model does the rest itself.
+ *
+ * Only an action on the page counts. "open youtube and tell me what's
+ * trending" is a question the model cannot answer from a look it was not
+ * meant to take, and "open it" alone has nothing after it.
+ */
+export function actsOnPage(said: string): boolean {
+  const text = said.toLowerCase().replace(/https?:\/\/\S+/g, ' ')
+  if (!/\b(open|go to|goto|visit|load|navigate to|pull up|bring up)\b/.test(text)) return false
+  return /\b(click|tap|press|tick|untick|check the box|type|fill|enter|select|choose|scroll|sign in|log in|login|sign up|play|pause|submit|accept|reject|dismiss|close|shut|hit|search for|search it for|like|subscribe|add to (cart|basket)|download|drag|zoom|refresh|reload|bookmark|go back|switch to)\b/.test(text)
+}
