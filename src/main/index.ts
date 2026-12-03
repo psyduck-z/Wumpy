@@ -174,6 +174,7 @@ import { commandFeedback } from '@shared/parsefail'
 import { asksToBuild, asksToKeep } from '@shared/needs'
 import { hangmanFacts } from '@shared/hangman'
 import { styleFacts } from '@shared/style'
+import { emojiFilter, flushEmojiFilter, wantsEmoji } from '@shared/noemoji'
 
 /**
  * Before anything else, so that whatever happens during startup is readable.
@@ -733,7 +734,7 @@ function quotaFacts(): string[] {
  * getting to the answer.
  */
 const TONE =
-  '- Tone: a sharp, easygoing friend - warm, quick, a light touch of humour when it fits, never chatty.'
+  '- Tone: a sharp, easygoing friend - warm, quick, a light touch of humour when it fits, never chatty. No emoji unless they ask.'
 
 /*
  * A memory for games, which a model does not have: "we were playing hangman
@@ -1285,6 +1286,12 @@ function registerIpc(): void {
     async function attempt(on: string, announce: string | null, patient = true): Promise<string | null> {
       let streamed = false
       let fallbackTo: string | null = null
+      /* No emoji, unless their message is about them (@shared/noemoji). */
+      /* What they typed: not an agent's report or a screenshot Wumpy sent, which
+         can hold an emoji the person never asked for. Theirs carry sentAt. */
+      const stamped = req.messages.some((m) => m.role === 'user' && typeof m.sentAt === 'number')
+      const lastSaid = [...req.messages].reverse().find((m) => m.role === 'user' && (!stamped || typeof m.sentAt === 'number'))?.content
+      const noEmoji = emojiFilter(wantsEmoji(typeof lastSaid === 'string' ? lastSaid : ''))
 
       /* A voice turn's model gets VOICE_FIRST_TOKEN_MS to start, when there
          is a quicker one to hand it to (see @shared/voicequick). */
@@ -1320,12 +1327,15 @@ function registerIpc(): void {
           onDelta: (delta) => {
             if (gaveUp) return
             if (delta.content || delta.thinking) streamed = true
-            panel.send(IPC.chatDelta, { requestId: req.requestId, ...delta })
+            const content = delta.content ? noEmoji(delta.content) : delta.content
+            panel.send(IPC.chatDelta, { requestId: req.requestId, ...delta, content })
           },
           onDone: (stats) => {
             /* Aborted by the watchdog: not the end of the turn, which goes
                on with the quicker model. */
             if (gaveUp) return
+            const rest = flushEmojiFilter(noEmoji)
+            if (rest) panel.send(IPC.chatDelta, { requestId: req.requestId, content: rest })
             // Counted here rather than inside either client, so both are
             // counted the same way and neither knows a usage store exists.
             usage.add({
