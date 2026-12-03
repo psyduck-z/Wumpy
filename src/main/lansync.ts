@@ -55,7 +55,7 @@ import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { writeAtomic } from './atomic'
 import { parseSkill } from '@shared/skills'
-import { plan, summary } from '@shared/skillsync'
+import { NOTHING_NEW, plan, summary } from '@shared/skillsync'
 import { newestBuild, readBuild, type Build } from '@shared/build'
 
 /**
@@ -299,12 +299,12 @@ function dial(address: string, port: number, ms = 4000): Promise<Socket | null> 
   })
 }
 
-/** The sync's line, and what pictures moved: "up to date; 2 pictures came". */
+/** The sync's line, and what pictures moved: "received /a; 2 pictures received, 1 sent". */
 function withPictures(line: string, moved: { got: number; sent: number } | null): string {
   if (!moved || (!moved.got && !moved.sent)) return line
   const n = (k: number): string => `${k} ${k === 1 ? 'picture' : 'pictures'}`
-  const what = [moved.got ? `${n(moved.got)} came` : '', moved.sent ? `${n(moved.sent)} went` : ''].filter(Boolean).join(', ')
-  return line === 'up to date' ? what : `${line}; ${what}`
+  const what = [moved.got ? `${n(moved.got)} received` : '', moved.sent ? `${moved.got ? moved.sent : n(moved.sent)} sent` : ''].filter(Boolean).join(', ')
+  return line === NOTHING_NEW ? what : `${line}; ${what}`
 }
 
 /* ================================================================ the store */

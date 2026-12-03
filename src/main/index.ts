@@ -3141,7 +3141,8 @@ ${command}`
       if (wifi() && paired()) {
         await lanSync.start()
         for (const r of await lanSync.syncAll()) {
-          done.push(`${r.message} (${r.peer})`)
+          /* Who with first, then which way each thing went. */
+          done.push(`**${r.peer}**: ${r.message}`)
           ok &&= r.ok
           changed ||= r.changed
         }
@@ -3159,10 +3160,10 @@ ${command}`
         const unsigned = viaGithub.message.startsWith('Not signed in')
         return reply(false, unsigned ? `${viaGithub.message.replace(/\.$/, '')} — or \`/sync pair\` to sync over Wi-Fi.` : viaGithub.message)
       }
-      if (viaGithub) done.push(viaGithub.ok ? `${viaGithub.message} (GitHub)` : viaGithub.message.replace(/\.$/, ''))
+      if (viaGithub) done.push(viaGithub.ok ? `**GitHub**: ${viaGithub.message}` : viaGithub.message.replace(/\.$/, ''))
       const account = skillSync.status().account
       const warn = first && viaGithub?.ok ? " Keep secrets out — anyone with the gist's link can read it." : ''
-      const head = first ? `**Skills syncing**${viaGithub?.ok && account ? ` via ${account}` : ''}` : 'Skills synced'
+      const head = first ? `**Skills syncing**${viaGithub?.ok && account ? ` via ${account}` : ''}` : 'Synced both ways'
       return reply(ok, `${head}: ${done.join(' · ')}.${warn}`, changed)
     }
   )

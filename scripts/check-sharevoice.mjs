@@ -61,7 +61,7 @@ check('a vector of the wrong length: refused', tamper((o) => o.clips[2].v.pop())
 check('a number that is not one: refused', tamper((o) => (o.clips[1].v[5] = 'x')), null)
 check('an impossible date: refused', tamper((o) => (o.clips[0].at = -1)), null)
 check('a huge device name is cut short', tamper((o) => (o.clips[0].device = 'm'.repeat(5000)))?.[0].device.length, 120)
-check('the sync says it plainly', SK.summary({ '@voice': 'download' }).line, 'got your voice calibration')
+check('the sync says it plainly', SK.summary({ '@voice': 'download' }).line, 'received your voice calibration')
 
 /* ------------------------------------------------ two devices, for real */
 

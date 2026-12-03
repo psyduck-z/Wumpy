@@ -136,7 +136,7 @@ export function SettingsTab({
   if (isBehind(sync?.me.build, newest)) behind.unshift('this device')
   const unknown = (sync?.peers ?? []).filter((p) => !p.build).map((p) => p.name)
   const syncSub = [
-    `skills${settings.shareSettings ?? true ? ', settings' : ''}${settings.shareGallery ?? true ? ', pictures' : ''}${settings.shareVoice ? ' and your voice' : ''}, with every device above${sync?.github.on && sync.github.token ? ' and GitHub' : ''}`,
+    `both ways, newest change winning: sends what changed here and gets what changed there - skills${settings.shareSettings ?? true ? ', settings' : ''}${settings.shareGallery ?? true ? ', pictures' : ''}${settings.shareVoice ? ' and your voice' : ''}, with every device above${sync?.github.on && sync.github.token ? ' and GitHub' : ''}`,
     behind.length
       ? `${behind.join(', ')} ${behind.length === 1 ? 'is' : 'are'} behind - Update brings ${behind.length === 1 ? 'it' : 'them'} to ${buildWords(newest)}`
       : sync?.peers.length && !unknown.length

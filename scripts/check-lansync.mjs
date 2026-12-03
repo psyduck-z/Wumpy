@@ -153,7 +153,7 @@ check('nobody is paired after a wrong code', [A.peers().length, B.peers().length
 
 const r2 = await B.join(shown.code)
 check('the right code pairs', r2.ok, true)
-check('it says who with, and what moved', r2.message.replace(/\/\w+/g, '/x'), 'Paired with **desk**: got /x; shared /x.')
+check('it says who with, and what moved', r2.message.replace(/\/\w+/g, '/x'), 'Paired with **desk**: received /x; sent /x.')
 check('both know each other', [A.peers().map((p) => p.name), B.peers().map((p) => p.name)], [['laptop'], ['desk']])
 check('the one showing the code is told', notes.includes('desk: Paired with **laptop**. Skills sync over Wi-Fi now.'), true)
 check('the first sync swapped both skills', [[...sa.skills.keys()].sort(), [...sb.skills.keys()].sort()], [['recipe', 'standup'], ['recipe', 'standup']])
@@ -170,7 +170,7 @@ A.nudge()
 check('a deletion follows', await until(() => !sb.skills.has('recipe')), true)
 check('and nothing else was lost', [[...sa.skills.keys()].sort(), [...sb.skills.keys()].sort()], [['hangman', 'standup'], ['hangman', 'standup']])
 const now = await A.syncAll()
-check('/sync now: up to date', now.map((r) => r.message), ['up to date'])
+check('/sync now: up to date', now.map((r) => r.message), ['nothing new either way'])
 
 /* Pictures: "keep images safe". Big enough to go in several pieces. */
 {
@@ -186,7 +186,7 @@ check('/sync now: up to date', now.map((r) => r.message), ['up to date'])
   check('a kept picture reaches the other device', Boolean(got), true)
   check('every byte of it, across pieces', got ? Buffer.compare(got.bytes, big) === 0 : false, true)
   check('with what it was drawn from', got?.facts, { prompt: 'a pig, plain white background', model: 'flux', addedAt: 1764590000000, name: 'pig.jpg' })
-  check('and /sync now says so', first.map((r) => r.message), ['1 picture went'])
+  check('and /sync now says so', first.map((r) => r.message), ['1 picture sent'])
   galleries.laptop.kept.set(fox, { facts: { prompt: 'a fox', addedAt: 1764590001000, name: '../../evil\u0000.sh' }, bytes: Buffer.from('fox') })
   B.nudge()
   check('one kept on the other comes back by itself', await until(() => galleries.desk.kept.has(fox)), true)

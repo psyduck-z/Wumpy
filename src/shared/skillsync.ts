@@ -87,22 +87,34 @@ export function readManifest(text: string | undefined | null): Manifest {
   return { version: 1, skills: {} }
 }
 
-/** What the sync did, in a line. */
+/** Said when nothing moved either way. */
+export const NOTHING_NEW = 'nothing new either way'
+
+/**
+ * What the sync did, in a line, each part saying which way it went: "they
+ * can't tell which way it went - does it pull or push?" It does both, so
+ * the line names both: "received /a; sent /b", or that nothing moved.
+ */
 export function summary(steps: Record<string, Step>): { up: string[]; down: string[]; gone: string[]; line: string } {
   const pick = (...s: Step[]): string[] => Object.keys(steps).filter((n) => s.includes(steps[n])).sort()
   const up = pick('upload', 'deleteRemote')
+  const sent = pick('upload')
+  const goneThere = pick('deleteRemote')
   const down = pick('download')
   const gone = pick('deleteLocal')
   const parts = [
-    down.length ? `got ${list(down)}` : '',
-    gone.length ? `removed ${list(gone)}` : '',
-    up.length ? `shared ${list(up)}` : ''
+    down.length ? `received ${list(down)}` : '',
+    gone.length ? `removed ${list(gone)} here (deleted there)` : '',
+    sent.length ? `sent ${list(sent)}` : '',
+    goneThere.length ? `removed ${list(goneThere)} there (deleted here)` : ''
   ].filter(Boolean)
-  return { up, down, gone, line: parts.length ? parts.join('; ') : 'up to date' }
+  return { up, down, gone, line: parts.length ? parts.join('; ') : NOTHING_NEW }
 }
 
 function list(names: string[]): string {
   /* "@voice" is the voice calibration riding along with the skills (main/voiceprint.ts), not a command. */
-  const shown = names.slice(0, 5).map((n) => (n === '@voice' ? 'your voice calibration' : `/${n}`))
+  /* "@settings" too: it read "shared /@settings". */
+  const word = (n: string): string => (n === '@voice' ? 'your voice calibration' : n === '@settings' ? 'your settings' : `/${n}`)
+  const shown = names.slice(0, 5).map(word)
   return names.length > 5 ? `${shown.join(', ')} and ${names.length - 5} more` : shown.join(', ')
 }

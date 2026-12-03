@@ -54,7 +54,9 @@ check('first sync, different on each side: the newer', P.plan({ a: v('2', 9) }, 
 check('a tombstone with nothing here is nothing', P.plan({}, { a: { hash: '', at: 1, deleted: true } }, { a: null }), { a: 'same' })
 check('a gist file name per skill', [P.gistFile('grill'), P.nameOfGistFile('grill.SKILL.md'), P.nameOfGistFile('../x.md')], ['grill.SKILL.md', 'grill', null])
 check('a broken manifest is an empty one', P.readManifest('{nope'), { version: 1, skills: {} })
-check('what it did, in a line', P.summary({ a: 'upload', b: 'download', c: 'deleteLocal', d: 'same' }).line, 'got /b; removed /c; shared /a')
+check('what it did, in a line', P.summary({ a: 'upload', b: 'download', c: 'deleteLocal', d: 'same' }).line, 'received /b; removed /c here (deleted there); sent /a')
+check('a deletion says which side it happened on', P.summary({ x: 'deleteRemote' }).line, 'removed /x there (deleted here)')
+check('settings are named, not shown as a command', P.summary({ '@settings': 'download' }).line, 'received your settings')
 
 /* -------------------------------------------- two devices, one fake gist */
 
@@ -121,13 +123,13 @@ check('and shares nothing shipped and untouched', Object.keys([...gists.values()
 
 laptop.store.save({ name: 'standup', description: 'Write my standup. Use when I paste what I did.', body: 'Yesterday / Today / Blockers from: $ARGUMENTS', argumentHint: '<what I did>' })
 r = await laptop.sync.sync()
-check('a skill made on the laptop is shared', [r.message, Boolean([...gists.values()][0].files['standup.SKILL.md'])], ['shared /standup', true])
+check('a skill made on the laptop is shared', [r.message, Boolean([...gists.values()][0].files['standup.SKILL.md'])], ['sent /standup', true])
 r = await windows.sync.sync()
 check('the other device finds the same gist', gists.size, 1)
-check('and gets the skill', [r.message, has(windows, 'standup'), r.changed], ['got /standup', 'Yesterday / Today / Blockers from: $ARGUMENTS', true])
+check('and gets the skill', [r.message, has(windows, 'standup'), r.changed], ['received /standup', 'Yesterday / Today / Blockers from: $ARGUMENTS', true])
 check('with its argument hint', windows.store.get('standup')?.argumentHint, '<what I did>')
 r = await windows.sync.sync()
-check('a second sync with nothing new changes nothing', [r.message, r.changed], ['up to date', false])
+check('a second sync with nothing new changes nothing', [r.message, r.changed], ['nothing new either way', false])
 
 windows.store.save({ name: 'standup', body: 'Three bullets from: $ARGUMENTS' })
 await windows.sync.sync()
@@ -146,8 +148,8 @@ check('and an untouched copy never overwrites the change', /money first/.test(re
 laptop.store.save({ name: 'standup', body: '' })
 await laptop.sync.sync()
 r = await windows.sync.sync()
-check('a skill deleted on one device is deleted on the other', [has(windows, 'standup'), r.message], [null, 'removed /standup'])
-check('and stays deleted', [(await laptop.sync.sync()).message, has(laptop, 'standup')], ['up to date', null])
+check('a skill deleted on one device is deleted on the other', [has(windows, 'standup'), r.message], [null, 'removed /standup here (deleted there)'])
+check('and stays deleted', [(await laptop.sync.sync()).message, has(laptop, 'standup')], ['nothing new either way', null])
 
 laptop.store.save({ name: 'recipes', body: 'Metric units.' })
 await laptop.sync.sync()
