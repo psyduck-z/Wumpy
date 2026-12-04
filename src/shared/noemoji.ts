@@ -24,7 +24,7 @@
  * other text symbols, which are not emoji unless asked to be.
  */
 const PICTURE = String.raw`(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}️|\p{Regional_Indicator})`
-const TAIL = String.raw`(?:\p{Emoji_Modifier}|️|⃣|\u{E0020}-\u{E007F})*`
+const TAIL = String.raw`(?:\p{Emoji_Modifier}|️|⃣|[\u{E0020}-\u{E007F}])*`
 const ONE = `${PICTURE}${TAIL}(?:\\u200D(?:\\p{Extended_Pictographic}|\\p{Emoji_Presentation})${TAIL})*`
 /* A run of them, with the spaces either side, so "Done ✅" is "Done", not "Done ". */
 const RUN = new RegExp(`([ \\t]*)(?:${ONE})(?:[ \\t]*(?:${ONE}))*([ \\t]*)`, 'gu')
