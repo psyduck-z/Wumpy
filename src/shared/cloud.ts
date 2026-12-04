@@ -521,63 +521,13 @@ export const CLOUD_MODELS: CloudModel[] = [
    * and gets NVIDIA's own 404, and the ROW goes. A row that 404s is
    * worse than no row, because someone picks it and loses the turn.
    */
-  {
-    id: 'deepseek-ai/deepseek-v4.1-flash',
-    provider: 'nvidia',
-    /**
-     * It reads images too, and slowly enough that it barely matters.
-     *
-     * Asked the red/blue question twice on 19 Oct: one answered "Blue"
-     * correctly, the other was still going at the 90-second ceiling. So
-     * the capability is real and the flag is honest, but a screenshot
-     * here costs a minute and a half of waiting on top of the 112s this
-     * model already takes to answer anything.
-     *
-     * Set anyway. The alternative is the borrowed eye, which spends a
-     * whole extra request to hand this model a worse description than the
-     * picture it can read itself - and anyone who has deliberately chosen
-     * a two-minute model has already decided what they are trading.
-     */
-    sees: true,
-    vision: { clean: 0, of: 1, medianMs: 90_006, on: '2026-10-19' },
-    /**
-     * THE LATENCY HERE IS SETTLED NOW, AND IT IS NOT 1.3s.
-     *
-     * 1,256ms on 16 Oct, one run of the full ladder, median to a COMPLETE
-     * short answer at Wumpy's real preamble. 103,204ms to the FIRST WORD on
-     * 18 Oct, from scripts/verify-models.mjs, on a four-word prompt.
-     *
-     * The two are not the same measurement, and the mismatch is the point
-     * rather than an excuse: the second is the easier question - a shorter
-     * prompt, and stopping at the first token instead of the last - and it
-     * came back eighty times slower on the model this app answers with by
-     * default. Nothing about prompt size explains that; it is queueing at
-     * the provider.
-     *
-     * Asked a second time the same day, because one sample is not a
-     * measurement and this file says so: 114,646ms. Two runs, both about
-     * a hundred seconds, on the easier question. That is the figure now.
-     * The 1,256ms stands as what one ladder run saw on 16 Oct and no
-     * longer as what anyone should expect.
-     *
-     * So the measurement is left as recorded rather than overwritten by a
-     * second sample that disagrees with it, and the blurb - which is what
-     * the picker shows - stops stating a speed it cannot stand behind. What
-     * settles it is runs: 2 on the ladder, not another anecdote.
-     *
-     * The ladder score is not in dispute. 39/41 is the best measured here
-     * and nothing about today's run touches it.
-     */
-    label: 'DeepSeek V4.1 Flash',
-    blurb: '39/41 on the shorter ladder · 112s a turn · reads images, slowly.',
-    /* 103,204ms is the kinder of two probes on 18 Oct and a FLOOR for this
-       field, not a like-for-like: the probe asks four words and stops at
-       the first token, where this column means a complete short answer at
-       the real preamble. Understating it is the safe direction, and it is
-       within a tenth of the truth where 1,256ms was out by eighty times.
-       The ladder score is from 16 Oct and stands. */
-    measured: { clean: 39, of: 41, runs: 2, medianMs: 112_211, on: '2026-10-19' }
-  },
+  /*
+   * DEEPSEEK V4.1 FLASH IS GONE: HTTP 410 from 3 Dec on every sweep of the
+   * background ranker (316 times in a row), and no longer in NVIDIA's
+   * /v1/models. It was 39/41, the best score here, and the default. Same
+   * treatment as GLM 5.3: the routing stays, the row goes, and a saved
+   * choice of it moves to the default once (@shared/assistant GONE_MODELS).
+   */
   /*
    * NEMOTRON 3 ULTRA IS NOT OFFERED, because it does not answer.
    *
@@ -1184,7 +1134,7 @@ export function siblingModel(model: string, spent: ReadonlySet<string>): string 
                * turn, which is what this list exists to prevent.
                */
               'nvidia/nemotron-3-ultra-550b-a55b',
-              'deepseek-ai/deepseek-v4.1-flash',
+              'nvidia/nemotron-3.5-super-vl-120b-a12b',
               'nvidia/nemotron-3-super-120b-a12b',
               'z-ai/glm-5.3-flash'
             ]
@@ -1783,8 +1733,9 @@ export const FALLBACK_CLOUD_MODEL: Record<string, string> = {
      (1,006ms against 6,264) and six rungs better. */
   flash: 'nvidia/nemotron-3-ultra-550b-a55b',
   fast: 'nvidia/nemotron-3-ultra-550b-a55b',
-  thinker: 'deepseek-ai/deepseek-v4.1-flash',
-  deep: 'deepseek-ai/deepseek-v4.1-flash'
+  /* DeepSeek until it was withdrawn on 3 Dec: Ultra, the best score left. */
+  thinker: 'nvidia/nemotron-3-ultra-550b-a55b',
+  deep: 'nvidia/nemotron-3-ultra-550b-a55b'
 }
 
 /* ------------------------------------------------------------- the thinking */

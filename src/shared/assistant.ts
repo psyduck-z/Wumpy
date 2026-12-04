@@ -1568,7 +1568,25 @@ export const VOICE_PROMPT = [
  * stops being is what a fresh install, and the move off Google, hands
  * someone before they have measured anything themselves.
  */
-export const DEFAULT_MODEL = 'deepseek-ai/deepseek-v4.1-flash'
+/*
+ * AND THEN IT HAD TO MOVE: DeepSeek was withdrawn on 3 Dec (HTTP 410, gone
+ * from NVIDIA's listing), so a fresh install was handed a model that cannot
+ * answer at all. The VL model, as argued above: it sees, and it answers in
+ * seconds rather than minutes.
+ */
+export const DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+
+/**
+ * Models that were offered and have been withdrawn. A saved choice of one
+ * is moved to the default once (main/index.ts), so nobody is left on a
+ * model that answers every question with an error.
+ */
+export const GONE_MODELS: readonly string[] = [
+  'deepseek-ai/deepseek-v4.1-flash',
+  'deepseek-ai/deepseek-v4-pro',
+  'z-ai/glm-5.3',
+  'nvidia/nemotron-3-super-120b-a12b'
+]
 
 /**
  * What the assistant may propose, and how much room it gets to say it.

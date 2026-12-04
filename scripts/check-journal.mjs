@@ -638,7 +638,7 @@ check('nothing changed, nothing recorded', J.diffSettings(S, { ...S }, NOW), [])
   /* Its own kind, and the only one that shows the old value: "what was I on
      before" is the follow-up question every time. */
   check('the model gets its own word', one.kind, 'model')
-  check('and both ends of the change', one.what, 'DeepSeek V4.1 Flash → GLM 5.3 Flash')
+  check('and both ends of the change', one.what, 'Nemotron 3.5 Super VL 120B → GLM 5.3 Flash')
 }
 check('a setting shows what it is now', changed({ dock: 'bottom-right' })[0].what, 'panel → bottom-right')
 check('by the name the settings sheet uses', changed({ modelOrder: 'smarts' })[0].what, 'model list ranked by → Smartest')
@@ -763,16 +763,16 @@ check('nor the window furniture', changed({ compactWidth: 462, smoothText: true 
     check('a sweep is announced once', sweeps.length, 1)
     check('with every model in the catalogue', sweeps[0]?.asked, catalogue)
     check('and every one of them measured', sweeps[0]?.models, catalogue)
-    /* Eight models since GLM 5.3 was withdrawn, thirty-one fake seconds
-       apart: about four minutes of work. The number that must be right is
+    /* Seven models since DeepSeek was withdrawn on 3 Dec, thirty-one fake
+       seconds apart: about three and a half minutes of work. The number that must be right is
        the SHAPE of it - minutes, not zero and not the hour the queue sat
        waiting. */
     check(
       'timed from the first measurement, not the queue',
-      sweeps[0]?.tookMs > 3 * MINUTE && sweeps[0]?.tookMs < 6 * MINUTE,
+      sweeps[0]?.tookMs > 2 * MINUTE && sweeps[0]?.tookMs < 6 * MINUTE,
       true
     )
-    check('which is the line it turns into', J.sweepLine(sweeps[0]), `${catalogue} models in 4 min`)
+    check('which is the line it turns into', J.sweepLine(sweeps[0]), `${catalogue} models in ${Math.round(sweeps[0]?.tookMs / MINUTE)} min`)
 
     /* A model that could not be reached is dropped from the sweep rather
        than retried in a loop - so the sweep still ends, and still says so,

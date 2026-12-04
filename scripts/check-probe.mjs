@@ -699,12 +699,15 @@ check('the catalogue is the only source of ids', /const queue = CLOUD_MODELS\.sl
     why: '',
     runs
   })
-  const real = 'deepseek-ai/deepseek-v4.1-flash'
+  /* Was DeepSeek, measured at six seconds against 112 in the catalogue;
+     withdrawn on 3 Dec. The VL model measured under a second does the same:
+     it passes Ultra, on the same score. */
+  const real = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
   const other = 'z-ai/glm-5.3-flash'
 
   const kept = P.freshLatencies(
     [
-      at(real, 'ok', 6_213),
+      at(real, 'ok', 900),
       at(other, 'slow', 37_323),
       at('nvidia/nemotron-3-ultra-550b-a55b', 'empty', 0),
       at('nvidia/nemotron-3.5-lightning-30b-a3b', 'limited', 900),
@@ -715,7 +718,7 @@ check('the catalogue is the only source of ids', /const queue = CLOUD_MODELS\.sl
     '2026-10-22'
   )
 
-  check('a working model keeps its time', kept[real], { ms: 6_213, runs: 2, on: '2026-10-22', ok: true })
+  check('a working model keeps its time', kept[real], { ms: 900, runs: 2, on: '2026-10-22', ok: true })
   check('slow still counts - it answered', kept[other].ok, true)
   check('an empty answer is recorded as a failure', kept['nvidia/nemotron-3-ultra-550b-a55b'].ok, false)
   /* Quota is the account's, not the model's, and the round trip to a
@@ -732,8 +735,8 @@ check('the catalogue is the only source of ids', /const queue = CLOUD_MODELS\.sl
      and look at the list. */
   check('nothing measured, nothing claimed', P.rerankLines({}), [])
   const moved = P.rerankLines({
-    [real]: { ms: 6_213, runs: 2, on: '2026-10-22', ok: true },
-    'nvidia/nemotron-3.5-super-vl-120b-a12b': { ms: 40_417, runs: 2, on: '2026-10-22', ok: true }
+    [real]: { ms: 900, runs: 2, on: '2026-10-22', ok: true },
+    [other]: { ms: 40_417, runs: 2, on: '2026-10-22', ok: true }
   })
   check('the re-rank is announced', moved.length, 2)
   check('and names what came first', /is now first/.test(moved[1]), true)
@@ -748,8 +751,8 @@ check('the catalogue is the only source of ids', /const queue = CLOUD_MODELS\.sl
   check('an unchanged order is not announced', P.rerankLines(same), [])
 
   /* It reaches the report the user actually reads. */
-  const report = P.probeLines([at(real, 'ok', 6_213)], real, {
-    [real]: { ms: 6_213, runs: 2, on: '2026-10-22', ok: true }
+  const report = P.probeLines([at(real, 'ok', 900)], real, {
+    [real]: { ms: 900, runs: 2, on: '2026-10-22', ok: true }
   })
   check('the report carries the re-rank', report.some((l) => /re-ranked/.test(l)), true)
 

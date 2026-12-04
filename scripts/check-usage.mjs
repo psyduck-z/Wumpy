@@ -204,7 +204,11 @@ check('and is zero padded', U.todayKey(new Date(2026, 10, 1)), '2026-11-01')
  * Which is the standing lesson of this file: a default chosen on a sample
  * is a default chosen on luck.
  */
-check('there is one model, and it is the chosen one', T.DEFAULT_MODEL, 'deepseek-ai/deepseek-v4.1-flash')
+/* And moved a last time on 4 Dec, not by choice: NVIDIA withdrew DeepSeek
+   (HTTP 410, gone from its listing), so the default could not answer at
+   all. The VL model, which sees and answers in seconds. */
+check('there is one model, and it is the chosen one', T.DEFAULT_MODEL, 'nvidia/nemotron-3.5-super-vl-120b-a12b')
+check('and never one that was withdrawn', T.GONE_MODELS.includes(T.DEFAULT_MODEL), false)
 /*
  * IT IS NOT THE TOP-RANKED MODEL ANY MORE, AND THAT IS A DECISION.
  *
@@ -251,17 +255,16 @@ check('the default is ranked at all', typeof defaultRank === 'number', true)
  * shorter ladder. Both things are true and the second is why this is
  * recorded rather than required.
  */
-check('and is ranked eighth of nine, deliberately', defaultRank, 8)
+/* Since 4 Dec the VL model: fourth of seven, on 38/42 at eleven seconds. */
+check('and is ranked fourth of seven', defaultRank, 4)
 check(
-  'because it still holds the highest ladder score',
+  'on a top ladder score',
   C.CLOUD_MODELS.find((m) => m.id === T.DEFAULT_MODEL)?.measured?.clean,
-  39
+  Math.max(...C.CLOUD_MODELS.filter((m) => m.measured).map((m) => m.measured.clean))
 )
-/* The floor it sits below - not a reason to change the default, a reason
-   the rank is where it is. */
 check(
-  'and sits below the usable-speed floor',
-  (C.CLOUD_MODELS.find((m) => m.id === T.DEFAULT_MODEL)?.measured?.medianMs ?? 0) >
+  'and answers inside the usable-speed floor',
+  (C.CLOUD_MODELS.find((m) => m.id === T.DEFAULT_MODEL)?.measured?.medianMs ?? Infinity) <
     C.UNUSABLY_SLOW_MS,
   true
 )

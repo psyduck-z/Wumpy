@@ -61,7 +61,7 @@ check('"nemotron super" is the one', labels('nemotron super'), ['Nemotron 3.5 Su
 check('"Nemotron Ultra" is the one', labels('Nemotron Ultra'), ['Nemotron 3 Ultra 550B'])
 check('"the nemotron 30B" is the two that are 30B', labels('the nemotron 30B').length, 2)
 check('misheard: "Jemma" is Gemma', labels('Jemma'), ['Gemma 4 31B (Ollama cloud)'])
-check('split: "deep seek" is DeepSeek', labels('deep seek'), ['DeepSeek V4.1 Flash'])
+check('split: "nemo tron ultra" is Nemotron Ultra', labels('nemo tron ultra'), ['Nemotron 3 Ultra 550B'])
 check('spelled out: "GLM five point three" is GLM 5.3 Flash', labels('GLM five point three'), ['GLM 5.3 Flash'])
 /* Two names where one is the start of the other - GLM 5.3 and its Flash
    were, until NVIDIA withdrew GLM 5.3 on 15 Nov - so made up here. */

@@ -35,6 +35,11 @@ const C = await load('src/shared/cloud.ts', 'c')
    assertions below stay here, because what they defend is that the badge
    beside a name cannot disagree with the list it is in. */
 const O = await load('src/shared/order.ts', 'o')
+/* The slow, smartest model the ranking rules were written for: DeepSeek V4.1
+   Flash, 39/41 at 112s a turn, until it was withdrawn on 3 Dec. Kept as a
+   stand-in so the rules it shaped are still held to. */
+const SLOW = { id: 'test/slow-smart', provider: 'nvidia', label: 'Slow Smart', blurb: '39/41 · 112s a turn.', sees: true, vision: { clean: 0, of: 1, medianMs: 90_006, on: '2026-10-19' }, measured: { clean: 39, of: 41, runs: 2, medianMs: 112_211, on: '2026-10-19' } }
+const WITH_SLOW = [...C.CLOUD_MODELS, SLOW]
 
 let failures = 0
 function check(label, actual, expected) {
@@ -805,9 +810,9 @@ check(
   false
 )
 check(
-  'the acting tiers get one that scored 9/10',
+  'the acting tiers get the best score left, quick',
   C.FALLBACK_CLOUD_MODEL.thinker,
-  'deepseek-ai/deepseek-v4.1-flash'
+  'nvidia/nemotron-3-ultra-550b-a55b'
 )
 /* Every fallback has to be something the picker actually offers, or a tier
    falls through to a name the user cannot see or select. */
@@ -1252,16 +1257,18 @@ for (let i = 1; i < byRank.length; i++) {
   )
 }
 /* And the specific case, named, so it cannot regress quietly. */
+const withSlow = O.rankedModels(WITH_SLOW)
 check(
   'the highest scorer is not first when it takes two minutes',
-  byRank[0].model.id !== 'deepseek-ai/deepseek-v4.1-flash',
+  withSlow.find((r) => r.rank === 1).model.id !== SLOW.id,
   true
 )
 check(
   'though it keeps the highest score',
-  Math.max(...measured.map((r) => r.model.measured.clean / r.model.measured.of)),
+  Math.max(...withSlow.filter((r) => r.model.measured).map((r) => r.model.measured.clean / r.model.measured.of)),
   39 / 41
 )
+check('a withdrawn model is not offered', C.CLOUD_MODELS.some((m) => m.id === 'deepseek-ai/deepseek-v4.1-flash'), false)
 
 /* A measurement with no `of` is not a measurement; a share over 1 is a typo
    that would sort to the top and be believed. */
@@ -1359,15 +1366,15 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
  */
 {
   const slow = C.CLOUD_MODELS.find((m) => m.id === 'nvidia/nemotron-3.5-super-vl-120b-a12b')
-  const deep = C.CLOUD_MODELS.find((m) => m.id === 'deepseek-ai/deepseek-v4.1-flash')
-  check('the two models the 22 Oct run turned over are both still listed', !!slow && !!deep, true)
+  const deep = SLOW
+  check('the VL model the 22 Oct run turned over is still listed', !!slow, true)
 
   const rankOf = (list, id) => list.find((r) => r.model.id === id).rank
-  const before = O.rankedModels()
+  const before = O.rankedModels(WITH_SLOW)
   /* Exactly what /model check reported that afternoon. */
-  const after = O.rankedModels(C.CLOUD_MODELS, {
+  const after = O.rankedModels(WITH_SLOW, {
     'nvidia/nemotron-3.5-super-vl-120b-a12b': { ms: 40_417, runs: 2, on: '2026-10-22', ok: true },
-    'deepseek-ai/deepseek-v4.1-flash': { ms: 6_213, runs: 2, on: '2026-10-22', ok: true }
+    [SLOW.id]: { ms: 6_213, runs: 2, on: '2026-10-22', ok: true }
   })
 
   /* Fourth of nine on the catalogue's figures, and it was second until
@@ -1385,7 +1392,7 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
 
   /* A model that did not answer. It keeps its row and its score - it may
      be back tomorrow - and it cannot sit above one that worked. */
-  const dead = O.rankedModels(C.CLOUD_MODELS, {
+  const dead = O.rankedModels(WITH_SLOW, {
     'nvidia/nemotron-3-ultra-550b-a55b': { ms: 0, runs: 2, on: '2026-10-22', ok: false }
   })
   const ultra = 'nvidia/nemotron-3-ultra-550b-a55b'
@@ -1395,7 +1402,7 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
   check('and the badge stops calling it good', C.modelTag(C.CLOUD_MODELS.find((m) => m.id === ultra), rankOf(dead, ultra), { [ultra]: { ms: 0, runs: 2, on: '2026-10-22', ok: false } }).tone, 'weak')
 
   /* With nothing measured, nothing changes: the default is the file. */
-  check('no check run means the shipped order', JSON.stringify(O.rankedModels(C.CLOUD_MODELS, {}).map((r) => r.rank)), JSON.stringify(before.map((r) => r.rank)))
+  check('no check run means the shipped order', JSON.stringify(O.rankedModels(WITH_SLOW, {}).map((r) => r.rank)), JSON.stringify(before.map((r) => r.rank)))
 }
 
 /* ----------------------------------- saying so, without eating the blurb */
@@ -1418,7 +1425,7 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
   check('and a failure is said plainly', at(0, false), 'did not answer when last checked')
   /* Crossing the usable line is always worth saying, even if the ratio is
      small - it is the one change that moves the row in the list. */
-  const slowish = C.CLOUD_MODELS.find((x) => x.id === 'deepseek-ai/deepseek-v4.1-flash')
+  const slowish = SLOW
   check(
     'and so is crossing back under the slow line',
     C.freshNote(slowish, { [slowish.id]: { ms: 29_000, runs: 2, on: '2026-10-22', ok: true } }),

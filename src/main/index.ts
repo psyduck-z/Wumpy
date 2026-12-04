@@ -26,7 +26,7 @@ import type {
   UsageReport,
   WumpySettings
 } from '@shared/types'
-import { CONTEXT_TOKENS, DEFAULT_MODEL, assistantFor, assemblePrompt, type PromptShape } from '@shared/assistant'
+import { CONTEXT_TOKENS, DEFAULT_MODEL, GONE_MODELS, assistantFor, assemblePrompt, type PromptShape } from '@shared/assistant'
 import type { Footprint } from '@shared/footprint'
 import type { RankView, SyncInfo, Transcript, VoiceStatus, WriteResult } from '@shared/types'
 import { Ranker, type SavedSweep } from './ranker'
@@ -516,7 +516,20 @@ async function compareOn(audio: Uint8Array, by: Hearer, heard: string, ms: numbe
  */
 function activeModel(): string {
   const chosen = settings.get('model')
-  return chosen && isCloudModel(chosen) ? chosen : DEFAULT_MODEL
+  return chosen && isCloudModel(chosen) && !GONE_MODELS.includes(chosen) ? chosen : DEFAULT_MODEL
+}
+
+/**
+ * Off a withdrawn model, at every start: it answers every question with an
+ * error (DeepSeek V4.1 Flash, HTTP 410 from 3 Dec), so there is no choice of
+ * it worth keeping. activeModel already steps round one that a synced
+ * setting brings in; this puts the setting itself right.
+ */
+function moveOffGone(): void {
+  const chosen = settings.get('model')
+  if (!chosen || !GONE_MODELS.includes(chosen)) return
+  settings.patch({ model: DEFAULT_MODEL })
+  console.log(`[wumpy] moved off ${chosen}: it has been withdrawn, now ${DEFAULT_MODEL}`)
 }
 
 /**
@@ -3462,6 +3475,7 @@ void app.whenReady().then(async () => {
   /* Before anything reads the model: the panel, the tray and the status all
      ask for it during this same boot. */
   moveOffGoogle()
+  moveOffGone()
   moveToChosenVoice()
   chats = new ChatStore()
   inputHistory = new InputHistory()

@@ -207,7 +207,6 @@ check(
   C.CLOUD_MODELS.filter((m) => m.sees).map((m) => m.id),
   [
     'nvidia/nemotron-3-super-120b-a12b',
-    'deepseek-ai/deepseek-v4.1-flash',
     'z-ai/glm-5.3-flash',
     'nvidia/nemotron-3.5-super-vl-120b-a12b',
     'gemma4:31b-cloud'
@@ -215,7 +214,8 @@ check(
 )
 /* Named rather than counted, so adding an entry cannot quietly change
    what this asserts. */
-check('and that is four of the six', C.CLOUD_MODELS.filter((m) => m.sees).length, 4)
+/* Three: DeepSeek, the fourth, was withdrawn on 3 Dec. */
+check('and that is three of the seven', C.CLOUD_MODELS.filter((m) => m.sees).length, 3)
 
 /*
  * THE EYE IS CHOSEN ON EYESIGHT, NOT ON THE LADDER.
@@ -325,16 +325,16 @@ C.forgetBlind()
 {
   const app = readFileSync('src/renderer/src/App.tsx', 'utf8')
   check('a thin score is not shown as one', /m\.vision && m\.vision\.of >= 3/.test(app), true)
-  const deep = C.CLOUD_MODELS.find((m) => m.id === 'deepseek-ai/deepseek-v4.1-flash')
-  check('deepseek has too few rungs to score', (deep?.vision?.of ?? 0) < 3, true)
-  /* And still gets pictures, which is the part that is actually known. */
-  check('but still gets the pictures', C.seesMedia('deepseek-ai/deepseek-v4.1-flash'), true)
+  /* A model with no eyesight score at all still gets pictures: every model
+     is born sighted until one refuses (DeepSeek was the case, one rung). */
+  check('one with no eyesight score still gets the pictures', C.seesMedia('stepfun-ai/step-5-preview'), true)
   const vl = C.CLOUD_MODELS.find((m) => m.id === 'nvidia/nemotron-3.5-super-vl-120b-a12b')
   check('a full ladder does score', (vl?.vision?.of ?? 0) >= 3, true)
 }
 /* And the highest-scoring model in the whole catalogue is not it. */
-check('the smartest model is not the eye', C.eyeFor('nvidia/nemotron-3-super-120b-a12b')?.id !== 'deepseek-ai/deepseek-v4.1-flash', true)
-check('because it reads one image in 90 seconds', C.CLOUD_MODELS.find((m) => m.id === 'deepseek-ai/deepseek-v4.1-flash')?.vision?.medianMs, 90_006)
+const eye = C.eyeFor('nvidia/nemotron-3-ultra-550b-a55b')
+check('a blind model borrows the quickest eye', eye?.id, 'nvidia/nemotron-3.5-super-vl-120b-a12b')
+check('because it reads one image fastest', eye?.vision?.medianMs === Math.min(...C.CLOUD_MODELS.filter((m) => m.vision?.of >= 3).map((m) => m.vision.medianMs)), true)
 check('the Ollama one can see', C.seesMedia('gemma4:31b-cloud'), true)
 
 /* ------------------------------------------------------- borrowed eyes */

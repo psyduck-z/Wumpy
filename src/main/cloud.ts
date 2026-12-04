@@ -1630,7 +1630,10 @@ export class CloudClient {
         return null
       }
 
-      const unusableModel = res.status === 404 || res.status === 400
+      /* 410 too: "Gone", what NVIDIA answers for a withdrawn model (GLM 5.3,
+         DeepSeek V4.1 Flash). It was handed to the user as an error with no
+         step to another model. */
+      const unusableModel = res.status === 404 || res.status === 400 || res.status === 410
       /*
        * The provider's sentence, not its error object.
        *

@@ -90,7 +90,17 @@ export interface RankerDeps {
 export interface SavedSweep {
   lastSweepAt: number
   left: string[]
+  /** Models that answered 410 Gone, and when: left out of sweeps for a week. */
+  gone?: Record<string, number>
 }
+
+/**
+ * How long a model that answered 410 Gone is left out. A 410 is the provider
+ * saying the model was withdrawn: DeepSeek V4.1 Flash answered it 316 sweeps
+ * in a row, a wasted request every twenty minutes. A week, not for ever, in
+ * case an id comes back.
+ */
+export const GONE_FOR_MS = 7 * 24 * 3_600_000
 
 /**
  * How often the rules are consulted.
@@ -125,6 +135,8 @@ export class Ranker {
   private asked = 0
   /** The durable reason last reported, so only changes are. */
   private standing: 'off' | 'onekey' | null = null
+  /** Withdrawn models (410), by when they said so. */
+  private gone: Record<string, number> = {}
 
   constructor(private readonly deps: RankerDeps) {}
 
@@ -148,7 +160,9 @@ export class Ranker {
    * waiting, not the work. It starts at the first measurement.
    */
   private begin(): void {
-    this.left = CLOUD_MODELS.map((m) => m.id)
+    const now = Date.now()
+    for (const [id, at] of Object.entries(this.gone)) if (!(now - at < GONE_FOR_MS) || at > now) delete this.gone[id]
+    this.left = CLOUD_MODELS.map((m) => m.id).filter((id) => !(id in this.gone))
     this.asked = this.left.length
     this.measured = 0
     this.sweepStartedAt = 0
@@ -170,6 +184,8 @@ export class Ranker {
     } catch {
       saved = null
     }
+    if (saved?.gone && typeof saved.gone === 'object')
+      for (const [id, at] of Object.entries(saved.gone)) if (typeof at === 'number' && Number.isFinite(at)) this.gone[id] = at
     if (!saved || !Array.isArray(saved.left) || !Number.isFinite(saved.lastSweepAt)) return false
     const known = new Set(CLOUD_MODELS.map((m) => m.id))
     const left = saved.left.filter((id) => typeof id === 'string' && known.has(id))
@@ -194,7 +210,7 @@ export class Ranker {
   /** Tells load where things are. Never fatal: losing it costs one sweep. */
   private keep(): void {
     try {
-      this.deps.save?.({ lastSweepAt: this.lastSweepAt, left: [...this.left] })
+      this.deps.save?.({ lastSweepAt: this.lastSweepAt, left: [...this.left], ...(Object.keys(this.gone).length ? { gone: { ...this.gone } } : {}) })
     } catch {
       /* nothing to do */
     }
@@ -327,6 +343,11 @@ export class Ranker {
       }
       this.left = this.left.filter((m) => m !== id)
       this.keep()
+      if (result && /\bHTTP 410\b/.test(result.why ?? '')) {
+        this.gone[id] = Date.now()
+        this.keep()
+        console.log(`[wumpy] ${id} answered 410 Gone: left out of the ranking for a week`)
+      }
       if (result) {
         this.measured++
         this.deps.record(result)

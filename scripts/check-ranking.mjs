@@ -17,7 +17,7 @@
  * Run with: npm run check:ranking
  */
 import { build } from 'esbuild'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -286,6 +286,39 @@ check('swept 3 hours ago, set to every 4 hours: still waits', seldom.view.left, 
 check('and reports the period it is on', seldom.view.everyMs, 4 * 3600_000)
 const junk = ranker({ nonsense: true })
 check('a broken file is a fresh start', junk.view.left, all.length)
+
+/* A model that answered 410 Gone is left out of sweeps for a week: DeepSeek
+   V4.1 Flash answered it 316 sweeps in a row, a wasted request each time. */
+const withdrawn = all[0]
+const stale3h = Date.now() - 3 * 3600_000
+const goneNow = ranker({ lastSweepAt: stale3h, left: [], gone: { [withdrawn]: Date.now() - 3600_000 } })
+check('a model that answered 410 is left out of the sweep', [goneNow.view.left, goneNow.kept[0].left.includes(withdrawn)], [all.length - 1, false])
+check('and the file keeps remembering it', Boolean(goneNow.kept[0].gone?.[withdrawn]), true)
+const goneLong = ranker({ lastSweepAt: stale3h, left: [], gone: { [withdrawn]: Date.now() - 8 * 24 * 3600_000 } })
+check('a week later it is asked again', goneLong.view.left, all.length)
+{
+  const kept = []
+  let asked = 0
+  const r = new Ranker({
+    probe: async (id) => (asked++, { model: id, provider: 'nvidia', state: 'error', why: 'HTTP 410', ms: 500, label: id }),
+    preamble: () => '',
+    state: () => ({ on: true, keys: 3, everyMs: 3600_000 }),
+    traffic: () => quiet,
+    record: () => {},
+    load: () => null,
+    save: (s) => kept.push(s)
+  })
+  console.log = () => {}
+  r.start()
+  await r.tick()
+  console.log = log
+  r.stop()
+  check('a 410 from a probe is written down', asked === 1 && Object.keys(kept.at(-1).gone ?? {}).length, 1)
+}
+const mainSrc = readFileSync('src/main/cloud.ts', 'utf8')
+check('a 410 in a chat steps to another model, like a 404', /unusableModel = [^\n]*res\.status === 410/.test(mainSrc), true)
+const idx = readFileSync('src/main/index.ts', 'utf8')
+check('a saved withdrawn model moves to the default at start', /moveOffGone\(\)\n/.test(idx) && /!GONE_MODELS\.includes\(chosen\)/.test(idx), true)
 
 console.log(failed === 0 ? '\nall ranking checks correct' : `\n${failed} ranking checks FAILED`)
 process.exit(failed === 0 ? 0 : 1)

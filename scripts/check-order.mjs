@@ -47,6 +47,11 @@ async function load(entry, name) {
 const O = await load('src/shared/order.ts', 'o')
 const C = await load('src/shared/cloud.ts', 'c')
 const P = await load('src/shared/probe.ts', 'p')
+/* The slow, smartest model these tabs were made for: DeepSeek V4.1 Flash,
+   39/41 at 112s a turn, until NVIDIA withdrew it on 3 Dec. A stand-in keeps
+   the case it taught. */
+const SLOW = { id: 'test/slow-smart', provider: 'nvidia', label: 'Slow Smart', blurb: '39/41 · 112s a turn.', measured: { clean: 39, of: 41, runs: 2, medianMs: 112_211, on: '2026-10-19' } }
+const CAT = [...C.CLOUD_MODELS, SLOW]
 
 let failed = 0
 const check = (what, got, want) => {
@@ -63,7 +68,7 @@ const check = (what, got, want) => {
 
 /** The catalogue in one order, as ids, best first. */
 const listed = (ordering, fresh = {}) =>
-  O.rankedModels(C.CLOUD_MODELS, fresh, ordering)
+  O.rankedModels(CAT, fresh, ordering)
     .filter((r) => r.rank !== null)
     .sort((a, b) => a.rank - b.rank)
     .map((r) => r.model)
@@ -108,7 +113,7 @@ check('and nothing else', [O.readOrdering('nemotron'), O.readOrdering('gemma4:31
  */
 {
   const smart = listed('smarts')
-  const best = C.CLOUD_MODELS.reduce((a, b) => (share(a) >= share(b) ? a : b))
+  const best = CAT.reduce((a, b) => (share(a) >= share(b) ? a : b))
   check('the highest ladder score is first', smart[0].id, best.id)
   check('which is the one that takes two minutes', ms(smart[0]) > C.UNUSABLY_SLOW_MS, true)
   /* Monotonic in score, with no speed rule anywhere in it. */
@@ -124,7 +129,7 @@ check('and nothing else', [O.readOrdering('nemotron'), O.readOrdering('gemma4:31
   /* The caption has to say where the number comes from: it is run by
      hand and the hourly ranker cannot touch it. A tab called "smartest"
      beside a clock that updates itself invites exactly that assumption. */
-  const note = O.orderNote('smarts', C.CLOUD_MODELS)
+  const note = O.orderNote('smarts', CAT)
   check('the caption says the ladder is run by hand', /by hand/.test(note), true)
   check('and that the hourly check never moves it', /hourly/.test(note), true)
   /* And what ignoring the clock cost today, by name, because a #1 badge
@@ -137,7 +142,7 @@ check('and nothing else', [O.readOrdering('nemotron'), O.readOrdering('gemma4:31
 
 {
   const quick = listed('speed')
-  const fastest = C.CLOUD_MODELS.filter((m) => m.measured).reduce((a, b) => (ms(a) <= ms(b) ? a : b))
+  const fastest = CAT.filter((m) => m.measured).reduce((a, b) => (ms(a) <= ms(b) ? a : b))
   check('the quickest is first', quick[0].id, fastest.id)
   check('and the list rises by time', quick.every((m, i) => i === 0 || ms(quick[i - 1]) <= ms(m)), true)
   /*
@@ -145,7 +150,7 @@ check('and nothing else', [O.readOrdering('nemotron'), O.readOrdering('gemma4:31
    * is second here and sixth on balanced, which is the difference between
    * the two tabs stated as a fact rather than as a caption.
    */
-  const weak = C.CLOUD_MODELS.find((m) => m.id === 'nvidia/nemotron-3.5-lightning-30b-a3b')
+  const weak = CAT.find((m) => m.id === 'nvidia/nemotron-3.5-lightning-30b-a3b')
   check('a model that fails half the ladder can be second on speed', quick[1].id, weak.id)
   check('and is sixth on balanced', listed('balanced').findIndex((m) => m.id === weak.id) + 1, 6)
   check('the caption warns that quick is not right', /not the same as/.test(O.orderNote('speed')), true)
@@ -154,7 +159,7 @@ check('and nothing else', [O.readOrdering('nemotron'), O.readOrdering('gemma4:31
      bolded model name would arrive with its punctuation showing. */
   check(
     'and no caption smuggles markdown into a plain <p>',
-    O.ORDERINGS.map((o) => o.id).filter((id) => /[`*_]/.test(O.orderNote(id, C.CLOUD_MODELS))),
+    O.ORDERINGS.map((o) => o.id).filter((id) => /[`*_]/.test(O.orderNote(id, CAT))),
     []
   )
 }
@@ -223,7 +228,7 @@ check('and one usable-speed floor, not two', P.TOO_SLOW_TO_SUGGEST_MS, C.UNUSABL
 {
   /* The report scores on the time it just measured, so give it the
      catalogue's times and the two orders have to come out the same. */
-  const results = C.CLOUD_MODELS.filter((m) => m.measured).map((m) => ({
+  const results = CAT.filter((m) => m.measured).map((m) => ({
     model: m.id,
     provider: m.provider,
     state: 'ok',
@@ -249,7 +254,7 @@ check('and one usable-speed floor, not two', P.TOO_SLOW_TO_SUGGEST_MS, C.UNUSABL
  * where it holds the highest score in the catalogue.
  */
 {
-  const best = C.CLOUD_MODELS.reduce((a, b) => (share(a) >= share(b) ? a : b))
+  const best = CAT.reduce((a, b) => (share(a) >= share(b) ? a : b))
   const dead = { [best.id]: { ms: 0, runs: 2, on: '2026-10-23', ok: false } }
   for (const ordering of ['balanced', 'smarts', 'speed']) {
     const list = listed(ordering, dead)
@@ -277,13 +282,13 @@ check('and one usable-speed floor, not two', P.TOO_SLOW_TO_SUGGEST_MS, C.UNUSABL
       .map((m) => m.id.split('/').pop()),
     /* The weakest model that works, then the one that takes two minutes,
        then the one that said nothing. */
-    ['nemotron-3-nano-omni-30b-a3b-reasoning', 'glm-5.3-flash', 'deepseek-v4.1-flash']
+    ['nemotron-3-nano-omni-30b-a3b-reasoning', 'glm-5.3-flash', 'slow-smart']
   )
   /* Its caption stops naming it, because it is no longer what the tab
      just did. */
   check(
     'the smartest caption drops a dead leader',
-    O.orderNote('smarts', C.CLOUD_MODELS, dead).includes(best.label),
+    O.orderNote('smarts', CAT, dead).includes(best.label),
     false
   )
 }
@@ -291,7 +296,7 @@ check('and one usable-speed floor, not two', P.TOO_SLOW_TO_SUGGEST_MS, C.UNUSABL
 /* A fresh time replaces the catalogue's on every tab, which is the 22 Oct
    lesson: both readings are of the same quantity and one is from today. */
 {
-  const deep = 'deepseek-ai/deepseek-v4.1-flash'
+  const deep = SLOW.id
   const fresh = { [deep]: { ms: 6_213, runs: 2, on: '2026-10-22', ok: true } }
   check('measured at six seconds it leads the balanced tab', listed('balanced', fresh)[0].id, deep)
   check('and the smartest tab, where it always did', listed('smarts', fresh)[0].id, deep)
@@ -300,7 +305,7 @@ check('and one usable-speed floor, not two', P.TOO_SLOW_TO_SUGGEST_MS, C.UNUSABL
      being promoted into looking clever. */
   check(
     'but no measurement can move a ladder score',
-    O.shareOf(C.CLOUD_MODELS.find((m) => m.id === deep)),
+    O.shareOf(CAT.find((m) => m.id === deep)),
     39 / 41
   )
 }
