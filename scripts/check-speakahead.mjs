@@ -251,7 +251,7 @@ check('a dropped connection is cold again', /clients\.delete\(Client\)\s+answere
 check('a male voice by default: Jason, neutral, as chosen', /export const DEFAULT_VOICE = 'Magpie-Multilingual\.EN-US\.Jason\.Neutral'/.test(nv) && /speakVoice: 'Magpie-Multilingual\.EN-US\.Jason\.Neutral'/.test(read('src/shared/defaults.ts')), true)
 check('and whoever is still on an old default is moved to it, once', /'Magpie-Multilingual\.EN-US\.Aria',\s+'Magpie-Multilingual\.EN-US\.Jason',\s+'Magpie-Multilingual\.EN-US\.Ray\.Neutral'/.test(nv), true)
 check('and a little faster again, from the old default speeds', /DEFAULT_RATE = 1\.3\b/.test(nv) && /OLD_DEFAULT_RATES = \[1\.15, 1\.25\]/.test(nv) && /VOICE_CHOICE = 'jason-neutral-1\.3'/.test(nv) && /speakRate: 1\.3,/.test(read('src/shared/defaults.ts')), true)
-check('a saved old default, voice or speed, moved to the choice, once', /if \(settings\.get\('voiceChoice'\) === VOICE_CHOICE\) return/.test(main) && /moveOffGoogle\(\)\s+moveOffGone\(\)\s+moveOffMissingLocal\(\)\s+moveToChosenVoice\(\)/.test(main), true)
+check('a saved old default, voice or speed, moved to the choice, once', /if \(settings\.get\('voiceChoice'\) === VOICE_CHOICE\) return/.test(main) && /moveOffGoogle\(\)\s+moveOffGone\(\)\s+moveToChosenVoice\(\)/.test(main), true)
 check('wumpy --speech-check lists the voices on offer', /listVoices\(k\)/.test(main), true)
 check('wumpy --speech-check measures what priming saves', /hearIt\('hearing it, primed'\)/.test(main), true)
 check('the pieces go to the panel as they come', /e\.sender\.send\(IPC\.voiceAudio/.test(main), true)

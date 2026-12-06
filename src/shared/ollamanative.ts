@@ -34,7 +34,7 @@ export interface OpenAiRequest {
 /** The least context asked for, and the steps above it. Steps, so it rarely changes: a change reloads the model. */
 const LEAST_CTX = 16_384
 /** What a reply is given room for when the request does not say. */
-const REPLY_ROOM = 4_096
+const REPLY_ROOM = 8_192
 
 /**
  * The context to ask for: the prompt (a character in three, which over- rather
@@ -49,8 +49,11 @@ export function contextFor(req: OpenAiRequest, before = 0, most = 131_072): numb
     if (typeof m.content === 'string') chars += m.content.length
     else for (const p of m.content ?? []) (p.type === 'image_url' ? images++ : (chars += (p.text ?? '').length))
   }
-  /* The reply's room capped: a request allowing 32k of answer would otherwise ask for a context, and the memory, it never uses. */
-  const needed = Math.ceil(chars / 3) + images * 1_100 + Math.min(req.max_tokens ?? REPLY_ROOM, 8_192) + 256
+  /* The reply's room the same whatever was asked: a request allowing 32k of
+     answer would otherwise ask for memory it never uses, and the warm-up
+     (max_tokens 1) must land on the same size as the turn after it, or the
+     model reloads and what it read is thrown away. */
+  const needed = Math.ceil(chars / 3) + images * 1_100 + REPLY_ROOM + 256
   let ctx = LEAST_CTX
   while (ctx < needed) ctx *= 2
   return Math.max(Math.min(Math.max(ctx, before), most), Math.min(LEAST_CTX, most))
@@ -83,6 +86,9 @@ export function toNative(req: OpenAiRequest, numCtx: number): Record<string, unk
     stream: req.stream !== false,
     /* Wumpy asks every Ollama model not to think out loud (thinkingKwargsFor). */
     think: false,
+    /* Kept loaded for half an hour, not Ollama's five minutes: unloaded, the
+       next message reads all of Wumpy's instructions again, minutes on a laptop. */
+    keep_alive: '30m',
     options: {
       num_ctx: numCtx,
       ...(typeof req.temperature === 'number' ? { temperature: req.temperature } : {}),

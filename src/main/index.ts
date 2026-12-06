@@ -170,6 +170,7 @@ import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { findOllama, startOllama } from './ollama'
+import { chatFetch } from './ollamachat'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -591,7 +592,9 @@ function activeModel(): string {
 function moveOffMissingLocal(): void {
   const chosen = settings.get('model')
   if (!chosen || providerFor(chosen) !== 'ollama') return
-  if (findOllama(process.platform, process.env, existsSync).kind !== 'missing') return
+  /* Answering counts as having it, wherever it was installed (Docker, a
+     folder off the PATH): only neither found nor answering moves. */
+  if (localUp.has('ollama') || findOllama(process.platform, process.env, existsSync).kind !== 'missing') return
   settings.patch({ model: DEFAULT_MODEL })
   console.log(`[wumpy] moved off ${chosen}: Ollama is not on this computer, now ${DEFAULT_MODEL}`)
 }
@@ -709,6 +712,15 @@ function assistantStatus(): AssistantStatus {
  * has an answer, which is the real cost of removing the local path.
  */
 function backgroundModel(): string | null {
+  /*
+   * Not a model on this computer. A title or a summary sent to Ollama waits
+   * behind the answer, and its different prompt pushes Wumpy's instructions
+   * out of what Ollama has read, so the next message reads them all again -
+   * minutes on a laptop. A hosted model does it if one is ready; otherwise
+   * it is skipped, which every caller already handles.
+   */
+  const model = activeModel()
+  if (providerFor(model) === 'ollama') return cloud?.ready(DEFAULT_MODEL).ok ? DEFAULT_MODEL : null
   return resolveModel()
 }
 
@@ -750,7 +762,11 @@ function checkLocal(): Promise<void> {
       if (up === localUp.has(id)) continue
       changed = true
       if (up) localUp.add(id)
-      else localUp.delete(id)
+      else {
+        localUp.delete(id)
+        /* Stopped: what it had read is gone with it. */
+        warmedFor = ''
+      }
       console.log(`[wumpy] ${PROVIDERS[id].label} ${up ? 'is answering' : 'stopped answering'} on this machine`)
     }
     if (found.join('\n') !== localModels.join('\n')) {
@@ -762,6 +778,38 @@ function checkLocal(): Promise<void> {
     localChecking = null
   })
   return localChecking
+}
+
+/**
+ * Wumpy's instructions read into Ollama before the first message.
+ *
+ * A model on this computer reads the whole prompt before it says a word -
+ * "taking longer than 2 minutes to respond to hi", which Ollama's own app
+ * answers in 30 seconds because it sends no instructions. Ollama keeps what
+ * it last read and reuses the part a new request starts with, so reading
+ * them once ahead (one token of answer, thrown away) leaves the first real
+ * message only its own words to read. Measured with the old local path: the
+ * first question went from 30.6-36.2s of reading to 0.85-0.97s.
+ *
+ * Once per model while Ollama stays up; again after it restarts.
+ */
+let warmedFor = ''
+async function warmLocal(): Promise<void> {
+  const model = activeModel()
+  if (providerFor(model) !== 'ollama' || !localUp.has('ollama') || warmedFor === model || turnStartedAt !== null) return
+  warmedFor = model
+  const assistant = currentAssistant()
+  const system = assemblePrompt(promptShape(assistant, assistant.tools, []))
+  const started = Date.now()
+  const ok = await chatFetch('ollama', {
+    method: 'POST',
+    body: JSON.stringify({ model, stream: false, max_tokens: 1, messages: [{ role: 'system', content: system }, { role: 'user', content: 'hi' }] }),
+    signal: AbortSignal.timeout(20 * 60_000)
+  })
+    .then((r) => r.ok)
+    .catch(() => false)
+  if (!ok) warmedFor = ''
+  console.log(`[wumpy] ${ok ? 'read' : 'could not read'} Wumpy's instructions into ${model} ahead of time (${Math.round((Date.now() - started) / 1000)}s)`)
 }
 
 /** Why Ollama is not ready, when Wumpy has tried to start it (main/ollama.ts). */
@@ -1137,7 +1185,7 @@ function promptShape(
     needs,
     /* An environment variable as well, because the benchmarks set it and a
        bench should not have to write the user's settings file to run. */
-    lean: settings.get('leanPrompt') || process.env.WUMPY_LEAN === '1',
+    lean: settings.get('leanPrompt') || process.env.WUMPY_LEAN === '1' || providerFor(activeModel()) === 'ollama',
     platform: process.platform === 'linux' ? 'linux' : process.platform === 'darwin' ? 'darwin' : 'win32',
     hands: LinuxDesktop.available(),
     /* Which of the two screen sections is true for this model. The bytes are
@@ -3601,7 +3649,6 @@ void app.whenReady().then(async () => {
      ask for it during this same boot. */
   moveOffGoogle()
   moveOffGone()
-  moveOffMissingLocal()
   moveToChosenVoice()
   chats = new ChatStore()
   inputHistory = new InputHistory()
@@ -3939,7 +3986,9 @@ void app.whenReady().then(async () => {
   /* Before the first status, so a model on a daemon that is not running
      is never reported ready for the half minute until the next look. */
   await checkLocal()
-  setInterval(() => void checkLocal(), 30_000).unref()
+  /* After the first look, so an Ollama that answers is never taken for missing. */
+  moveOffMissingLocal()
+  setInterval(() => void checkLocal().then(() => warmLocal()), 30_000).unref()
   await refreshModels()
 
   // Launched by the login item, or by a restart during development: stay in

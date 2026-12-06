@@ -81,8 +81,15 @@ const here = { ...D.DEFAULT_SETTINGS, model: 'nvidia/nemotron-3-ultra-550b-a55b'
 check('a local model picked on another device is not taken ("Settings from E14G6: the model")', S.merge(here, {}, { model: { v: 'qwen3.6:35b-a3b', at: Date.now() } }).changed, [])
 check('nor is a local choice here overwritten by another device\'s pick', S.merge({ ...here, model: 'qwen3.6:35b-a3b' }, {}, { model: { v: 'nvidia/nemotron-3-ultra-550b-a55b', at: Date.now() } }).changed, [])
 check('a hosted model still syncs', S.merge(here, {}, { model: { v: 'z-ai/glm-5.3-flash', at: Date.now() } }).changed, ['model'])
-check('one that already came is moved off where there is no Ollama', /function moveOffMissingLocal[\s\S]{0,700}kind !== 'missing'\) return/.test(main) && /moveOffGone\(\)\n  moveOffMissingLocal\(\)/.test(main), true)
+check('one that already came is moved off where there is no Ollama', /function moveOffMissingLocal[\s\S]{0,900}localUp\.has\('ollama'\) \|\| findOllama/.test(main) && /await checkLocal\(\)\n[\s\S]{0,120}moveOffMissingLocal\(\)/.test(main), true)
 check('a message to a stopped Ollama starts it first, and says why, not "get a key"', /await wakeLocal\(\)\n    const model = resolveModel\(\)/.test(main) && /PROVIDERS\[provider\]\.keyless\n          \? \(cloud\?\.ready\(wanted\)\.why/.test(main), true)
+
+/* --------------------------- quick: "longer than 2 minutes to respond to hi" */
+check('a warm-up and the turn after it land on the same context, so nothing reloads', N.contextFor({ model: 'm', max_tokens: 1, messages: [{ role: 'system', content: 'x'.repeat(22_000) }, { role: 'user', content: 'hi' }] }) === N.contextFor({ model: 'm', max_tokens: 4096, messages: [{ role: 'system', content: 'x'.repeat(22_000) }, { role: 'user', content: 'hi' }] }), true)
+check('kept loaded for half an hour, not five minutes', N.toNative({ model: 'm', messages: [] }, 16_384).keep_alive, '30m')
+check('a local model gets the short form of the instructions', /lean: settings\.get\('leanPrompt'\) \|\| process\.env\.WUMPY_LEAN === '1' \|\| providerFor\(activeModel\(\)\) === 'ollama'/.test(main), true)
+check('titles and summaries go elsewhere, not into what Ollama has read', /function backgroundModel[\s\S]{0,700}providerFor\(model\) === 'ollama'\) return cloud\?\.ready\(DEFAULT_MODEL\)\.ok \? DEFAULT_MODEL : null/.test(main), true)
+check('the instructions are read in ahead of the first message', /async function warmLocal[\s\S]{0,900}max_tokens: 1/.test(main) && /checkLocal\(\)\.then\(\(\) => warmLocal\(\)\)/.test(main), true)
 
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)
