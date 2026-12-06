@@ -32,18 +32,19 @@ export interface OpenAiRequest {
 }
 
 /**
- * The least context asked for, and the steps above it. Steps, so it rarely
- * changes: a change reloads the model and throws away what it had read.
+ * The least context asked for, and the steps above it.
  *
- * 32k, not 16k: Wumpy's short instructions with room for a reply came to
- * just under 16k and a real message to just over it, so the warm-up loaded
- * the model at one size and the first message reloaded it at the next - a
- * 37 GB model read from disk again, and every instruction read again, before
- * the first word. Every ordinary turn fits in 32k.
+ * 4k, the size Ollama gives a model by default - what `ollama run` in a
+ * terminal loads it with. "In the terminal it's 20 to 30 seconds, in Wumpy
+ * two minutes": Wumpy asked for 32k, so going between the two reloaded all
+ * 37 GB of the model each way, and the 32k working memory beside a second
+ * model kept loaded could fill the laptop's RAM (writing fell from 9.9 to
+ * 3.1 tokens a second). A model already loaded big enough is used at the
+ * size it has (`before`); a bigger one is asked for only when a chat needs it.
  */
-const LEAST_CTX = 32_768
-/** What a reply is given room for when the request does not say. */
-const REPLY_ROOM = 8_192
+const LEAST_CTX = 4_096
+/** What a reply is given room for: an answer longer than this still finishes (Ollama shifts the window). */
+const REPLY_ROOM = 2_048
 
 /**
  * The context to ask for: the prompt (a character in three, which over- rather
@@ -60,8 +61,7 @@ export function contextFor(req: OpenAiRequest, before = 0, most = 131_072): numb
   }
   /* The reply's room the same whatever was asked: a request allowing 32k of
      answer would otherwise ask for memory it never uses, and the warm-up
-     (max_tokens 1) must land on the same size as the turn after it, or the
-     model reloads and what it read is thrown away. */
+     (max_tokens 1) should land on the size the turn after it uses. */
   const needed = Math.ceil(chars / 3) + images * 1_100 + REPLY_ROOM + 256
   let ctx = LEAST_CTX
   while (ctx < needed) ctx *= 2

@@ -56,10 +56,13 @@ check('and why it is not ready says what happened', /this\.local\.why\?\.\(provi
 const N = await load('src/shared/ollamanative.ts', 'ollama-native')
 const long = { model: 'qwen3.5:35b-a3b', stream: true, temperature: 0.3, max_tokens: 32_000, messages: [{ role: 'system', content: 'x'.repeat(56_000) }, { role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] }] }
 check('Wumpy\'s 14k-token prompt gets a 32k context, not Ollama\'s 4k', N.contextFor(long), 32_768)
-check('a short chat still gets 32k, so the size rarely changes', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }), 32_768)
+check('a short chat gets 4k, the size `ollama run` loads a model with', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }), 4_096)
+check('loaded by the terminal at 4k and it fits: used as it is, no reload', N.contextFor({ model: 'm', messages: [{ role: 'system', content: 'x'.repeat(1_800) }, { role: 'user', content: 'hi' }] }, 4_096), 4_096)
+check('loaded bigger already: that size, no reload', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, 32_768), 32_768)
 /* The warm-up's short instructions (about 22,500 characters) and a real first message (a little more) used to straddle 16k: one load, then a reload. */
 const sized = (chars) => N.contextFor({ model: 'm', messages: [{ role: 'system', content: 'x'.repeat(chars) }, { role: 'user', content: 'hi' }] })
-check('the warm-up and the first message land on one size: no reload between', [sized(22_500), sized(26_000), sized(64_000)], [32_768, 32_768, 32_768])
+check('quick: the warm-up and the first message land on one size', [sized(1_000), sized(2_000)], [4_096, 4_096])
+check('full instructions: so do they', [sized(22_500), sized(26_000)], [16_384, 16_384])
 check('never less than last time: going down reloads the model', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, 65_536), 65_536)
 check('never more than the model holds', N.contextFor(long, 0, 8_192), 8_192)
 const nat = N.toNative(long, 32_768)
@@ -128,6 +131,9 @@ check('every local request is logged going out, refused, failed, first word and 
   check('on by default, for local models only', /quick: quickLocal\(\)/.test(main) && /function quickLocal\(\)[\s\S]{0,120}providerFor\(activeModel\(\)\) === 'ollama' && settings\.get\('localQuick'\) !== false/.test(main) && /localQuick: true/.test(readFileSync('src/shared/defaults.ts', 'utf8')), true)
   check('quick facts: date, where commands run, memory - not folders or skills', /if \(quickLocal\(\)\) \{[\s\S]{0,900}notes\.forPrompt\(\)[\s\S]{0,80}\.\.\.actions\s+\]/.test(main), true)
 }
+
+check('the size Ollama has the model loaded at is asked first (/api/ps), and used when it fits', /const loaded = await loadedNow\(\)[\s\S]{0,300}const now = loaded\.find\(\(m\) => m\.name === req\.model\)\?\.context \?\? 0\s+const numCtx = contextFor\(req, now,/.test(chatSrc), true)
+check('other models Wumpy loaded are unloaded first; ones they loaded themselves stay', /async function unloadOthers[\s\S]{0,200}if \(m\.name === model \|\| !ours\.has\(m\.name\)\) continue[\s\S]{0,200}keep_alive: 0/.test(chatSrc) && /await unloadOthers\(req\.model, loaded\)/.test(chatSrc), true)
 
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)
