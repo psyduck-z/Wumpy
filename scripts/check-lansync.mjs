@@ -139,7 +139,8 @@ function device(name, port, others, st) {
     build: () => builds[name] ?? null,
     update: (from, want) => updates.push(`${name} asked by ${from}`) && wants.push(want?.commit ?? null),
     pictures: () => galleries[name] ?? null,
-    keys: () => keyrings[name] ?? null
+    keys: () => keyrings[name] ?? null,
+    diagnostics: () => `the log of ${name}\n`.repeat(3)
   })
   return lan
 }
@@ -254,6 +255,13 @@ check('/sync now: up to date', now.map((r) => r.message), ['nothing new either w
   await A.syncAll()
   check('sharing keys off on one: no keys move', off.r.keys.nvidia.length, 3)
   keyrings.desk = undefined
+}
+
+/* Its log, fetched by a paired device: a problem on one looked at from another. */
+{
+  const got = await B.fetchLog('desk')
+  check('a paired device can fetch the other\'s log', [got.ok, got.text], [true, 'the log of desk\n'.repeat(3)])
+  check('nobody by that name: no log', (await B.fetchLog('nobody')).text, undefined)
 }
 
 /* Versions: each tells the other its build as they sync. */

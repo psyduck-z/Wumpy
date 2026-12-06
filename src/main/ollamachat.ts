@@ -7,7 +7,7 @@
 import { request } from 'node:http'
 import { Readable } from 'node:stream'
 import { PROVIDERS, type ProviderId } from '@shared/cloud'
-import { contextFor, contextLimit, errorBody, streamLine, toNative, wholeAnswer, type OpenAiRequest } from '@shared/ollamanative'
+import { contextFor, contextLimit, errorBody, streamLine, timingLine, toNative, wholeAnswer, type OpenAiRequest } from '@shared/ollamanative'
 
 /** The server, without the /v1 the OpenAI-shaped endpoint lives under. */
 function ollamaRoot(): string {
@@ -57,12 +57,34 @@ export async function chatFetch(provider: ProviderId, init: RequestInit): Promis
   const req = JSON.parse(String(init.body)) as OpenAiRequest
   const numCtx = contextFor(req, given.get(req.model) ?? 0, await limitOf(req.model, init.signal))
   given.set(req.model, numCtx)
-  const res = await post(`${ollamaRoot()}/api/chat`, JSON.stringify(toNative(req, numCtx)), init.signal)
+  const native = JSON.stringify(toNative(req, numCtx))
+  /* What went, so the log shows a request that reached Ollama and never came back. */
+  const what = req.max_tokens === 1 ? 'warm-up' : req.stream === false ? 'request' : 'turn'
+  const started = Date.now()
+  console.log(`[wumpy] ollama ${req.model}: ${what} sent, ${req.messages.length} messages, ~${Math.round(native.length / 4).toLocaleString('en-US')} tokens, context ${numCtx}`)
+  const timing = (line: string): void => {
+    const t = timingLine(line)
+    if (t) console.log(`[wumpy] ollama ${req.model}: ${what} ${t}`)
+  }
+  let res: Response
+  try {
+    res = await post(`${ollamaRoot()}/api/chat`, native, init.signal)
+  } catch (err) {
+    console.log(`[wumpy] ollama ${req.model}: ${what} failed after ${Math.round((Date.now() - started) / 1000)}s: ${err instanceof Error ? err.message : String(err)}`)
+    throw err
+  }
   const headers = { 'Content-Type': req.stream === false ? 'application/json' : 'text/event-stream' }
   if (!res.ok || !res.body) {
-    return new Response(errorBody(await res.text().catch(() => '')), { status: res.status, headers: { 'Content-Type': 'application/json' } })
+    const body = await res.text().catch(() => '')
+    console.log(`[wumpy] ollama ${req.model}: ${what} refused (${res.status}) after ${Math.round((Date.now() - started) / 1000)}s: ${body.slice(0, 300)}`)
+    return new Response(errorBody(body), { status: res.status, headers: { 'Content-Type': 'application/json' } })
   }
-  if (req.stream === false) return new Response(wholeAnswer(await res.text()), { status: res.status, headers })
+  console.log(`[wumpy] ollama ${req.model}: first word of the ${what} after ${Math.round((Date.now() - started) / 1000)}s`)
+  if (req.stream === false) {
+    const body = await res.text()
+    timing(body)
+    return new Response(wholeAnswer(body), { status: res.status, headers })
+  }
   /* Line by line: Ollama streams one JSON object a line. */
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -73,6 +95,7 @@ export async function chatFetch(provider: ProviderId, init: RequestInit): Promis
       for (;;) {
         const { done, value } = await reader.read()
         if (done) {
+          timing(buffer)
           const rest = streamLine(buffer)
           if (rest) controller.enqueue(encoder.encode(rest))
           controller.close()
@@ -81,6 +104,7 @@ export async function chatFetch(provider: ProviderId, init: RequestInit): Promis
         buffer += decoder.decode(value, { stream: true })
         const lines = buffer.split('\n')
         buffer = lines.pop() ?? ''
+        for (const l of lines) if (l.includes('"done":true')) timing(l)
         const out = lines.map(streamLine).join('')
         if (out) {
           controller.enqueue(encoder.encode(out))

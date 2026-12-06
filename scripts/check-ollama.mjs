@@ -98,5 +98,20 @@ check('a message sent while the warm-up reads waits for it, then uses what it re
 check('a failed warm-up is not tried again for ten minutes, and says why in the log', /WARM_AGAIN_MS = 10 \* 60_000/.test(main) && /could not read Wumpy's instructions into \$\{model\} ahead of time \(\$\{s\}s\): \$\{why\}/.test(main), true)
 check('picking a local model starts the warm-up at once', /switched && providerFor\(next\.model\) === 'ollama'\) void warmLocal\(\)/.test(main), true)
 
+/* ------------------------------- "in Wumpy it just takes forever" */
+check('Ollama\'s own timings, as a log line', N.timingLine('{"done":true,"load_duration":41200000000,"prompt_eval_count":857,"prompt_eval_duration":10700000000,"eval_count":18,"eval_duration":1820000000,"total_duration":53900000000}'), 'loaded in 41.2s, read 857 tokens in 10.7s (80.1/s), wrote 18 at 9.9/s, 53.9s in all')
+check('not for a line that is not the last', N.timingLine('{"message":{"content":"hi"},"done":false}'), null)
+const chatSrc = readFileSync('src/main/ollamachat.ts', 'utf8')
+check('every local request is logged going out, refused, failed, first word and timings', ['sent, ${req.messages.length} messages', 'refused (${res.status})', 'failed after', 'first word of the', 'timing(buffer)'].every((w) => chatSrc.includes(w)), true)
+{
+  const A = await load('src/shared/assistant.ts', 'assistant-local')
+  const shape = { scope: 'full', search: true, screen: true, browser: true, quota: false, lean: true, needs: [], platform: 'win32', sees: true, agents: 2 }
+  const local = A.preambleTokens({ ...shape, local: true })
+  check('a local model\'s instructions for "hi" are under 3,000 tokens', local < 3_000, true)
+  check('half or less of the hosted short form', local * 2 <= A.preambleTokens(shape) + 100, true)
+  check('and still name every block Wumpy reads', ['wumpy-run', 'wumpy-ask', 'wumpy-write', 'wumpy-search', '<remember>'].every((b) => A.assemblePrompt({ ...shape, local: true }).includes(b)), true)
+  check('local models get it', /local: providerFor\(activeModel\(\)\) === 'ollama'/.test(main), true)
+}
+
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)

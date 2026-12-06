@@ -485,7 +485,16 @@ export interface LanOptions {
   pictures?: () => LanPictures | null
   /** The API keys, while sharing them is on; null when it is off. */
   keys?: () => LanKeys | null
+  /**
+   * The end of this device's log, for a paired device that asks (`wumpy
+   * --peer-log=<name>`): so a problem on one device can be looked at from
+   * another. Only over a proved, sealed connection - never broadcast.
+   */
+  diagnostics?: () => string
 }
+
+/** The most of a log sent in one answer: well under MAX_LINE once sealed. */
+const MAX_LOG = 200_000
 
 export interface LanResult {
   ok: boolean
@@ -1164,6 +1173,20 @@ export class LanSync {
    * Only a device new enough to understand the request is asked; an older
    * one has to be updated by hand once, and the answer says so.
    */
+  /** The end of a paired device's log (LanOptions.diagnostics), by its name. */
+  async fetchLog(which: string): Promise<LanResult & { text?: string }> {
+    const peer = this.st.peers.find((p) => p.id === which || this.nameOf(p.id, p.name).toLowerCase() === which.toLowerCase())
+    if (!peer) return { ok: false, changed: false, message: `No paired device called “${which}”.` }
+    for (let attempt = 0; ; attempt++) {
+      for (let waited = 0; this.busy && waited < 20_000; waited += 250) await new Promise((r) => setTimeout(r, 250))
+      this.fetched = null
+      const r = await this.syncWith(peer, false, true)
+      if (r.ok || !/busy/.test(r.message) || attempt >= 4) return { ...r, ...(this.fetched !== null ? { text: this.fetched } : {}) }
+      await new Promise((res) => setTimeout(res, 1500 + attempt * 1000))
+    }
+  }
+  private fetched: string | null = null
+
   async askUpdate(which: string): Promise<LanResult> {
     const peer = this.st.peers.find((p) => p.id === which || this.nameOf(p.id, p.name).toLowerCase() === which.toLowerCase())
     if (!peer) return { ok: false, changed: false, message: `No paired device called “${which}”.` }
@@ -1192,7 +1215,7 @@ export class LanSync {
     return out
   }
 
-  private async syncWith(peer: Peer, askUpdate = false): Promise<LanResult> {
+  private async syncWith(peer: Peer, askUpdate = false, wantLog = false): Promise<LanResult> {
     const fail = (why: string): LanResult => ({ ok: false, changed: false, message: why, peer: this.nameOf(peer.id, peer.name) })
     const h = this.heard.get(peer.id)
     const address = h?.address ?? peer.addr
@@ -1238,6 +1261,13 @@ export class LanSync {
         /* With the build to reach: the newest this device knows of, so the other
            one keeps at it until it has that, not until one check says no. */
         if (askUpdate) updateAsked = (await wire.ask({ t: 'update', want: this.newest() }))?.ok === true
+      }
+      /* Its log, when asked for - only from a Wumpy that says it knows the word. */
+      if (wantLog) {
+        if (ready.diag !== 1) return fail('it runs a Wumpy too old to send its log; update it first')
+        const back = await wire.ask({ t: 'diag' })
+        if (back?.t !== 'diag') return fail('stopped answering')
+        this.fetched = typeof back.text === 'string' ? back.text : ''
       }
       if (askUpdate && updateAsked !== true) {
         return fail(
@@ -1445,7 +1475,8 @@ export class LanSync {
       /* ver: 1 - this one knows `build` and `update`. pics: 1 - and pictures.
          (Not ver: 2: a Wumpy that knows only 1 checks for exactly 1.) */
       /* keys: 1 - and API keys, while this one shares them. */
-      wire.send({ t: 'ready', mesh: 1, ver: 1, ...(pics ? { pics: 1 } : {}), ...(keys ? { keys: 1 } : {}) })
+      /* diag: 1 - and its log, to a paired device that asks (LanOptions.diagnostics). */
+      wire.send({ t: 'ready', mesh: 1, ver: 1, ...(pics ? { pics: 1 } : {}), ...(keys ? { keys: 1 } : {}), ...(this.o.diagnostics ? { diag: 1 } : {}) })
       for (;;) {
         const m = await wire.next()
         if (!m) return
@@ -1462,6 +1493,15 @@ export class LanSync {
           this.told(peer, sent)
           this.meet(m.meet, peer)
           wire.send({ t: 'ok', ok: true })
+        } else if (m.t === 'diag' && this.o.diagnostics) {
+          let text = ''
+          try {
+            text = this.o.diagnostics().slice(-MAX_LOG)
+          } catch {
+            /* Unreadable: said as empty, the session goes on. */
+          }
+          this.o.log(`[skills] sent this device's log to ${this.nameOf(peer.id, peer.name)}, which asked for it`)
+          wire.send({ t: 'diag', text })
         } else if (m.t === 'build') {
           const theirs = readBuild(m.build)
           if (theirs) peer.build = theirs

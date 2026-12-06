@@ -5,7 +5,7 @@ import { LINUX_WRITE_PROMPT, WRITE_PROMPT } from './writefile'
 import { LOOK_PROMPT } from './look'
 import { STUBS, type Capability } from './needs'
 import { SEARCH_ENGINES, type SearchEngine } from './links'
-import { middlePrompt } from './lean'
+import { LEAN_NO_SHELL, LEAN_PROMPT, LEAN_READ_ONLY, middlePrompt } from './lean'
 import { agentsPrompt, agentsStub } from './agents'
 import { runsInOllamaCloud } from './cloud'
 
@@ -1660,6 +1660,20 @@ export interface PromptShape {
    */
 lean?: boolean
   /**
+   * A model on this computer (Ollama): the bare short form, without the
+   * worked examples the middle form adds back - 1,800 tokens for those
+   * sections rather than 4,600.
+   *
+   * "In the terminal it works, but in Wumpy it just takes forever": a laptop
+   * reads a prompt at tens of tokens a second, not the thousands a hosted
+   * model does, so every thousand tokens here is most of a minute before the
+   * first word. The examples were measured to keep a model off a few
+   * expensive mistakes on a benchmark ladder; on a local model they cost
+   * more in waiting than they save, and anything that changes the machine
+   * still has Wumpy's own confirmation in front of it.
+   */
+  local?: boolean
+  /**
    * Which machine the prompt is for: Linux gets bash and Omarchy's tools in
    * place of PowerShell, and no Windows screen-automation section (its
    * helper is Windows-only). Absent means Windows, as it always was.
@@ -1825,7 +1839,9 @@ export function promptSections(shape: PromptShape): string[] {
   const shell = scope === 'full' ? shellFor(shape.needs) : scope === 'read' ? READ_SHELL_PROMPT : NO_SHELL_PROMPT
   if (shape.lean && shape.base === undefined) {
     return [
-      middlePrompt(VOICE_PROMPT, shell, ASK_PROMPT),
+      shape.local
+        ? [LEAN_PROMPT, scope === 'read' ? LEAN_READ_ONLY : scope === 'none' ? LEAN_NO_SHELL : ''].filter(Boolean).join(String.fromCharCode(10, 10))
+        : middlePrompt(VOICE_PROMPT, shell, ASK_PROMPT),
       APP_PROMPT,
       scope === 'full' ? CLOSE_PROMPT : '',
       scope !== 'none' && search ? SEARCH_PROMPT : '',

@@ -5,7 +5,7 @@ import { SampleStore } from './samples'
 import { detectAi, detectorFetched, setDetectorLog } from './detector'
 import { whenLabel } from '@shared/reminders'
 import { cpus, homedir, hostname, release as osRelease, version as osVersion } from 'node:os'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -1222,6 +1222,7 @@ function promptShape(
     /* An environment variable as well, because the benchmarks set it and a
        bench should not have to write the user's settings file to run. */
     lean: settings.get('leanPrompt') || process.env.WUMPY_LEAN === '1' || providerFor(activeModel()) === 'ollama',
+    local: providerFor(activeModel()) === 'ollama',
     platform: process.platform === 'linux' ? 'linux' : process.platform === 'darwin' ? 'darwin' : 'win32',
     hands: LinuxDesktop.available(),
     /* Which of the two screen sections is true for this model. The bytes are
@@ -3761,6 +3762,22 @@ void app.whenReady().then(async () => {
       drop: (name) => (name.startsWith('@') ? false : skillStore.drop(name))
     },
     pictures: () => (settings.get('shareGallery') !== false ? theGallery : null),
+    /* The end of this log, to one of their own paired devices that asks:
+       "it works in the terminal but not in Wumpy" on a laptop nobody here
+       can see. Sealed like everything else on this connection. */
+    diagnostics: () => {
+      const file = logPath()
+      const size = statSync(file).size
+      const fd = openSync(file, 'r')
+      try {
+        const want = Math.min(size, 200_000)
+        const buf = Buffer.alloc(want)
+        readSync(fd, buf, 0, want, size - want)
+        return buf.toString('utf8')
+      } finally {
+        closeSync(fd)
+      }
+    },
     /*
      * The API keys: "allow devices to sync keys, because for some reason I
      * lost 2 keys". Only where they are stored encrypted, so a key is never
@@ -4087,6 +4104,24 @@ function fromOutside(argv: string[]): void {
     void restartWhenFree('wumpy --restart')
     return
   }
+  /* `wumpy --peer-log=<device>`: that paired device's log, saved beside this
+     one's as peer-<device>.log; `--peer-update=<device>` asks it to update.
+     For looking at a problem on another of their devices from this one. */
+  const peerArg = (name: string): string => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? ''
+  if (peerArg('peer-log')) {
+    const which = peerArg('peer-log')
+    void lanSync.fetchLog(which).then((r) => {
+      const file = join(app.getPath('userData'), `peer-${which.replace(/[^A-Za-z0-9-]/g, '_')}.log`)
+      if (r.text !== undefined) writeFileSync(file, r.text)
+      console.log(`[wumpy] log of ${which}: ${r.text !== undefined ? `saved to ${file}` : r.message}`)
+    })
+    return
+  }
+  if (peerArg('peer-update')) {
+    const which = peerArg('peer-update')
+    void lanSync.askUpdate(which).then((r) => console.log(`[wumpy] update of ${which}: ${r.message}`))
+    return
+  }
   /* How long hearing and speaking take from here, measured without a
      sound or a microphone: see speechCheck. */
   if (argv.includes('--speech-check')) {
@@ -4363,7 +4398,7 @@ function startsHidden(): boolean {
 }
 
 /** Wumpy's own launch flags, which describe one start and are not carried over. */
-const OWN_FLAGS = /^--(?:hidden|voice|toggle|restart|speech-check|voice-samples|compare-voices|image-check|ram-check|hearing-check|memory-check|skill-check|agents-check|build-check(?:=.*)?|delegate-check|page-check=.*|compare-hearing|resume-chat=.*)$/
+const OWN_FLAGS = /^--(?:hidden|voice|toggle|restart|speech-check|voice-samples|compare-voices|image-check|ram-check|hearing-check|memory-check|skill-check|agents-check|build-check(?:=.*)?|delegate-check|page-check=.*|compare-hearing|resume-chat=.*|peer-log=.*|peer-update=.*)$/
 
 async function restartWumpy(why: string, chatId: string | null): Promise<void> {
   if (restarting) return

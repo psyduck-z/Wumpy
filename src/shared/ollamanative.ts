@@ -180,3 +180,30 @@ export function contextLimit(show: unknown): number | null {
   for (const [k, v] of Object.entries(info)) if (k.endsWith('.context_length') && typeof v === 'number' && v > 0) return v
   return null
 }
+
+/**
+ * What Ollama says it spent, from the last line of an answer, as one log
+ * line: "loaded in 41.2s, read 7,576 tokens in 95.0s (80/s), 6,719 reused,
+ * wrote 18 at 9.9/s". Null for a line without the counts. The only way to
+ * tell, on a laptop nobody here can see, whether a slow first word was the
+ * model loading, the reading, or nothing reaching Ollama at all.
+ */
+export function timingLine(line: string, sent?: number): string | null {
+  let n: Record<string, unknown>
+  try {
+    n = JSON.parse(line) as Record<string, unknown>
+  } catch {
+    return null
+  }
+  if (n.done !== true) return null
+  const num = (k: string): number => (typeof n[k] === 'number' ? (n[k] as number) : 0)
+  const s = (ns: number): string => `${(ns / 1e9).toFixed(1)}s`
+  const rate = (count: number, ns: number): string => (ns > 0 ? `${(count / (ns / 1e9)).toFixed(count / (ns / 1e9) >= 100 ? 0 : 1)}/s` : '?/s')
+  const read = num('prompt_eval_count')
+  const wrote = num('eval_count')
+  const reused = typeof sent === 'number' && sent > read ? `, about ${(sent - read).toLocaleString('en-US')} reused` : ''
+  return (
+    `loaded in ${s(num('load_duration'))}, read ${read.toLocaleString('en-US')} tokens in ${s(num('prompt_eval_duration'))} ` +
+    `(${rate(read, num('prompt_eval_duration'))})${reused}, wrote ${wrote} at ${rate(wrote, num('eval_duration'))}, ${s(num('total_duration'))} in all`
+  )
+}
