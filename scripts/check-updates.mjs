@@ -33,9 +33,9 @@ check('and installs itself once nobody is using Wumpy', /state\.stage === 'ready
 check('a restart with an update waiting installs it and starts the new one', /quitAndInstall\(true, true\)/.test(up))
 const main = read('src/main/index.ts')
 check('the app starts it', /startUpdates\(\{/.test(main))
-check('idle is the key tester\'s idle: no answer, no agent, the panel away, ten quiet minutes',
-  /idle: \(\) =>\s*turnStartedAt === null &&\s*\(agents\?\.active\(\) \?\? 0\) === 0 &&\s*!panel\.onScreen &&\s*Date\.now\(\) - Math\.max\(startedAt, lastTurnEndedAt\) >= QUIET_FOR_MS/.test(main))
-check('its restart saves the chat first (through the panel)', /restart: \(why\) => askRestart\(why\)/.test(main))
+check('idle is nothing running (busyNow: answers, agents, commands...), the panel away, ten quiet minutes',
+  /idle: \(\) =>\s*busyNow\(\) === null &&\s*!panel\.onScreen &&\s*Date\.now\(\) - Math\.max\(startedAt, lastTurnEndedAt\) >= QUIET_FOR_MS/.test(main))
+check('its restart saves the chat first (through the panel), once nothing is running', /restart: \(why, typed\) => restartWhenFree\(why, typed\)/.test(main) && /function restartWhenFree[\s\S]{0,400}askRestart\(why\)/.test(main))
 check('and the chat it left opens again after the installer starts the new one',
   /writeFileSync\(join\(app\.getPath\('userData'\), 'resume-chat\.txt'\), chatId\)/.test(main) && /unlinkSync\(left\)/.test(main))
 check('the panel hears every change', /changed: \(state\) => panel\.send\(IPC\.updateState, state\)/.test(main))
@@ -54,7 +54,7 @@ const commands = read('src/renderer/src/commands.ts')
 check('/update is a command', /name: 'update',[\s\S]{0,200}kind: 'update', force: \/\^\(force\|anyway\|rebuild\)\$\/i/.test(commands))
 check('which asks main to update now', /window\.wumpy\.update\.now\(action\.force\)/.test(appTsx) && /ipcMain\.handle\(IPC\.updateNow, \(_e, force: boolean\) => updateNow\(force === true\)\)/.test(main))
 check('the header offers an available update, through /update', /update\?\.stage === 'available'/.test(header) && /runCommandRef\.current\(\{ kind: 'update', force: false \}, '\/update'\)/.test(appTsx))
-check('a Linux update restarts once installed', /deps\.restart\('to start the updated Wumpy'\)/.test(up))
+check('a Linux update restarts once installed', /restart\('to start the updated Wumpy', 'Updated\. Restarting\.'/.test(up))
 check('nothing new means nothing built, unless forced', /if \(!about && !force\) \{/.test(up))
 const src = read('src/main/sourceupdate.ts')
 check('pulls fast-forward only, so nothing is merged or thrown away', /\['pull', '--ff-only', '--quiet', \.\.\.from\]/.test(src) && !/reset --hard|checkout --|stash/.test(src))

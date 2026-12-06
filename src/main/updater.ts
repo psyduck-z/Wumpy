@@ -39,8 +39,13 @@ export interface UpdateDeps {
   changed(state: UpdateState): void
   /** Nobody is using Wumpy, and has not for a while. */
   idle(): boolean
-  /** A restart that saves the chat first, and then lands in restartIntoUpdate. */
-  restart(why: string): void
+  /**
+   * A restart that saves the chat first, and then lands in restartIntoUpdate
+   * - once nothing is running: never in the middle of a task. `typed` is an
+   * /update they typed here, which waits only for work actually running.
+   * Returns what it is waiting for, or null when it restarts now.
+   */
+  restart(why: string, typed?: boolean): string | null | void
   /** An answer or an agent is running right now: not the moment to restart. */
   answering?(): boolean
   /** The build this is, to tell whether an asked-for one is newer. */
@@ -160,7 +165,12 @@ function startLinuxUpdates(d: UpdateDeps): void {
  * build and install from the source folder, then restart into it. `force`
  * rebuilds on Linux even when nothing looks new.
  */
-export async function updateNow(force = false): Promise<{ ok: boolean; message: string }> {
+export async function updateNow(force = false, typed = true): Promise<{ ok: boolean; message: string }> {
+  /* Restarts now, or says what it is waiting for first. */
+  const restart = (why: string, now: string, later: string): string => {
+    const waits = deps?.restart(why, typed)
+    return waits ? `${later} once it has finished: ${waits}.` : now
+  }
   if (!app.isPackaged) {
     return {
       ok: false,
@@ -170,8 +180,10 @@ export async function updateNow(force = false): Promise<{ ok: boolean; message: 
   if (!deps) return { ok: false, message: 'Updating is not set up on this system.' }
   if (!linux) {
     if (state.stage === 'ready') {
-      deps.restart(`to install Wumpy ${state.next}`)
-      return { ok: true, message: `Restarting into Wumpy ${state.next}.` }
+      return {
+        ok: true,
+        message: restart(`to install Wumpy ${state.next}`, `Restarting into Wumpy ${state.next}.`, `Restarting into Wumpy ${state.next}`)
+      }
     }
     if (state.stage === 'downloading') {
       return {
@@ -187,8 +199,7 @@ export async function updateNow(force = false): Promise<{ ok: boolean; message: 
   }
   if (state.stage === 'installing') return { ok: false, message: 'Already updating.' }
   if (state.stage === 'ready') {
-    deps.restart('to start the updated Wumpy')
-    return { ok: true, message: 'Restarting into the update.' }
+    return { ok: true, message: restart('to start the updated Wumpy', 'Restarting into the update.', 'Restarting into the update') }
   }
   failedFor = ''
   set({ stage: 'checking' })
@@ -212,8 +223,7 @@ export async function updateNow(force = false): Promise<{ ok: boolean; message: 
     return result
   }
   set({ stage: 'current', about: undefined })
-  deps.restart('to start the updated Wumpy')
-  return { ok: true, message: 'Updated. Restarting.' }
+  return { ok: true, message: restart('to start the updated Wumpy', 'Updated. Restarting.', 'Updated. Restarting') }
 }
 
 export function startUpdates(d: UpdateDeps): void {
@@ -354,7 +364,7 @@ async function tryAsked(): Promise<void> {
     return
   }
   if (deps.answering?.()) return again(30_000)
-  const r = await updateNow(false)
+  const r = await updateNow(false, false)
   if (asked !== a) return
   if (r.message === 'Up to date.') return notOutYet()
   if (r.ok) {

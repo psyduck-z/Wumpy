@@ -168,6 +168,7 @@ import { codeErrorText, codeVerdictText } from '@shared/codecheck'
 import { PAGE_ROUNDS, excerpts, pageErrorText } from '@shared/pagecheck'
 import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
+import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -292,6 +293,60 @@ let journal: JournalStore
  */
 let turnStartedAt: number | null = null
 let lastTurnEndedAt = 0
+/**
+ * Everything else that is work in progress - a command, clicks on the
+ * screen, a picture, speech - for the restarts that must wait for it
+ * (busyNow, restartWhenFree). See @shared/busy.
+ */
+const busy = makeBusy()
+const working = workingWith(busy)
+
+/**
+ * What Wumpy is in the middle of, or null when a restart would cut nothing
+ * short. `settle` false: only what is running this moment, for an /update
+ * they typed themselves, which should not sit out two minutes of quiet.
+ */
+function busyNow(settle = true): string | null {
+  if (turnStartedAt !== null) return 'an answer is being written'
+  if ((agents?.active() ?? 0) > 0) return 'background agents are working'
+  /* The gap between two steps of one task: the model has the last output
+     and is about to answer it. */
+  if (settle && lastTurnEndedAt && Date.now() - lastTurnEndedAt < SETTLE_MS) return 'just finished a step'
+  return busy.now(Date.now(), settle)
+}
+
+let restartWaiting: ReturnType<typeof setTimeout> | null = null
+/**
+ * A restart nobody typed just now - an update, `wumpy --restart` from an
+ * install, another device asking - held until Wumpy is not working, and
+ * checked again every 15 seconds. /restart and the tray's Restart are the
+ * user's own hand and go at once (askRestart). Returns what it is waiting
+ * for, or null when it restarts now.
+ */
+function restartWhenFree(why: string, typed = false): string | null {
+  if (restartWaiting) clearTimeout(restartWaiting)
+  restartWaiting = null
+  const doing = busyNow(!typed)
+  if (!doing) {
+    askRestart(why)
+    return null
+  }
+  console.log(`[wumpy] restart (${why}) waits: ${doing}`)
+  restartWaiting = setTimeout(() => restartWhenFreeQuietly(why, typed), 15_000)
+  restartWaiting.unref?.()
+  return doing
+}
+/* The same, without a log line every 15 seconds. */
+function restartWhenFreeQuietly(why: string, typed: boolean): void {
+  restartWaiting = null
+  if (busyNow(!typed)) {
+    restartWaiting = setTimeout(() => restartWhenFreeQuietly(why, typed), 15_000)
+    restartWaiting.unref?.()
+    return
+  }
+  console.log(`[wumpy] restarting now that nothing is running (${why})`)
+  askRestart(why)
+}
 /**
  * Hosted models that have said they are out for the day.
  *
@@ -1968,7 +2023,7 @@ function registerIpc(): void {
    * the panel then uses the system's own voice. Never throws: a voice that
    * fails is a turn that stays silent, not a turn that breaks.
    */
-  ipcMain.handle(IPC.voiceSpeak, async (_e, req: { text: string }) => {
+  ipcMain.handle(IPC.voiceSpeak, working('speaking', async (_e, req: { text: string }) => {
     const text = String(req?.text ?? '').trim().slice(0, 1800)
     if (!text || !cloudSpeech()) return null
     const borrowed = await cloud.speechKey('magpie')
@@ -1980,7 +2035,7 @@ function registerIpc(): void {
       console.warn('[wumpy] Magpie could not speak:', err)
       return null
     }
-  })
+  }))
 
   /**
    * The same, streamed: each piece of sound goes to the panel as Magpie
@@ -1989,7 +2044,7 @@ function registerIpc(): void {
    * Null when there is no hosted voice or it failed before saying anything;
    * the panel then uses the system's voice for that sentence.
    */
-  ipcMain.handle(IPC.voiceSpeakStream, async (e, req: { id: string; text: string }) => {
+  ipcMain.handle(IPC.voiceSpeakStream, working('speaking', async (e, req: { id: string; text: string }) => {
     const text = String(req?.text ?? '').trim().slice(0, 1800)
     const id = String(req?.id ?? '')
     if (!text || !id || !cloudSpeech()) return null
@@ -2011,7 +2066,7 @@ function registerIpc(): void {
       console.warn('[wumpy] Magpie could not speak:', err)
       return sent ? { pieces: sent, rate: TTS_RATE, firstMs: -1, ms: -1, streamed: true } : null
     }
-  })
+  }))
 
   /*
    * Music off while Wumpy listens and talks. The setting is read on the
@@ -2520,7 +2575,7 @@ function registerIpc(): void {
    * step reports back. The rest - whether to run at all - is the approval
    * mode, like every other proposal.
    */
-  ipcMain.handle(IPC.doRun, async (_e, req: { body: string; orders?: unknown }) => {
+  ipcMain.handle(IPC.doRun, working('working on the screen', async (_e, req: { body: string; orders?: unknown }) => {
     if (!settings.get('browserEnabled')) {
       return {
         ran: [],
@@ -2577,7 +2632,7 @@ function registerIpc(): void {
       )
     }
     return { ...result, problems: plan.problems, after }
-  })
+  }))
 
   /* Pictures: made through the NVIDIA key and held in Wumpy's data until
      the card's Download or Add to gallery copies them out. The panel names
@@ -2651,11 +2706,11 @@ function registerIpc(): void {
       return { ok: false, message: `It could not be saved (${String(err).slice(0, 80)}).` }
     }
   }
-  ipcMain.handle(IPC.imageMake, async (_e, req: { prompt?: unknown; key?: unknown; again?: unknown }) => {
+  ipcMain.handle(IPC.imageMake, working('a picture', async (_e, req: { prompt?: unknown; key?: unknown; again?: unknown }) => {
     const key = String(req?.key ?? '')
     const result = await images.make(String(req?.prompt ?? ''), key, req?.again === true)
     return result.ok && result.ms === undefined ? (pictureCard(key) ?? result) : result
-  })
+  }))
   ipcMain.handle(IPC.imageShown, (_e, key: unknown) => pictureCard(String(key ?? '')))
   ipcMain.handle(IPC.imageUse, async (_e, req: { key?: unknown; how?: unknown }) => {
     const key = String(req?.key ?? '')
@@ -2946,7 +3001,7 @@ function registerIpc(): void {
    */
   ipcMain.handle(
     IPC.shellRun,
-    async (
+    working('a command', async (
       _e,
       req: { command: string; shell: ShellKind; runId?: string }
     ): Promise<ShellResult | null> => {
@@ -3054,7 +3109,7 @@ ${command}`
             : `${command} (exit ${result.exitCode})`
       )
       return result
-    }
+    })
   )
 
   /**
@@ -3706,12 +3761,12 @@ void app.whenReady().then(async () => {
     log: (line) => console.log(line),
     changed: (state) => panel.send(IPC.updateState, state),
     idle: () =>
-      turnStartedAt === null &&
-      (agents?.active() ?? 0) === 0 &&
+      busyNow() === null &&
       !panel.onScreen &&
       Date.now() - Math.max(startedAt, lastTurnEndedAt) >= QUIET_FOR_MS,
-    restart: (why) => askRestart(why),
-    answering: () => turnStartedAt !== null || (agents?.active() ?? 0) > 0,
+    /* Never in the middle of work, however the restart was asked for. */
+    restart: (why, typed) => restartWhenFree(why, typed),
+    answering: () => busyNow() !== null,
     build: () => myBuild()
   })
 
@@ -3847,8 +3902,10 @@ void app.whenReady().then(async () => {
 function fromOutside(argv: string[]): void {
   if (argv.includes('--hidden')) return
   // `wumpy --restart`: the same restart as /restart and the tray's.
+  /* Waits for any work in progress: an install runs this, and it must not
+     cut a task short. */
   if (argv.includes('--restart')) {
-    askRestart('wumpy --restart')
+    void restartWhenFree('wumpy --restart')
     return
   }
   /* How long hearing and speaking take from here, measured without a
