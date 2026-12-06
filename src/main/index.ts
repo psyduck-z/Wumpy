@@ -798,22 +798,54 @@ function checkLocal(): Promise<void> {
  * Once per model while Ollama stays up; again after it restarts.
  */
 let warmedFor = ''
-async function warmLocal(): Promise<void> {
+/** The warm-up under way, and for which model: a message sent meanwhile waits for it (localTurnReady). */
+let warming: { model: string; done: Promise<void> } | null = null
+/** When a warm-up last failed, per model: not tried again for ten minutes, so a failing one never ties Ollama up. */
+const warmFailed = new Map<string, number>()
+const WARM_AGAIN_MS = 10 * 60_000
+function warmLocal(): Promise<void> {
   const model = activeModel()
-  if (providerFor(model) !== 'ollama' || !localUp.has('ollama') || warmedFor === model || turnStartedAt !== null) return
+  if (providerFor(model) !== 'ollama' || !localUp.has('ollama') || warmedFor === model || turnStartedAt !== null) return Promise.resolve()
+  if (warming) return warming.done
+  if (Date.now() - (warmFailed.get(model) ?? 0) < WARM_AGAIN_MS) return Promise.resolve()
   warmedFor = model
   const assistant = currentAssistant()
   const system = assemblePrompt(promptShape(assistant, assistant.tools, []))
   const started = Date.now()
-  const ok = await chatFetch('ollama', {
+  const done = chatFetch('ollama', {
     method: 'POST',
     body: JSON.stringify({ model, stream: false, max_tokens: 1, messages: [{ role: 'system', content: system }, { role: 'user', content: 'hi' }] }),
     signal: AbortSignal.timeout(20 * 60_000)
   })
-    .then((r) => r.ok)
-    .catch(() => false)
-  if (!ok) warmedFor = ''
-  console.log(`[wumpy] ${ok ? 'read' : 'could not read'} Wumpy's instructions into ${model} ahead of time (${Math.round((Date.now() - started) / 1000)}s)`)
+    .then(async (r) => (r.ok ? '' : `Ollama said ${r.status}: ${(await r.text().catch(() => '')).slice(0, 300)}`))
+    .catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+    .then((why) => {
+      const s = Math.round((Date.now() - started) / 1000)
+      if (why) {
+        warmedFor = ''
+        warmFailed.set(model, Date.now())
+        console.log(`[wumpy] could not read Wumpy's instructions into ${model} ahead of time (${s}s): ${why}`)
+      } else console.log(`[wumpy] read Wumpy's instructions into ${model} ahead of time (${s}s)`)
+    })
+    .finally(() => {
+      warming = null
+    })
+  warming = { model, done }
+  return done
+}
+
+/**
+ * Before a message goes to a model on this computer: if the warm-up is
+ * reading Wumpy's instructions into that model right now, wait for it. Sent
+ * alongside, the two would split the laptop between them and neither would
+ * use what the other read - the message would read everything again, after
+ * the warm-up, behind it in Ollama's queue.
+ */
+async function localTurnReady(model: string): Promise<void> {
+  if (warming && warming.model === model) {
+    console.log(`[wumpy] waiting for ${model} to finish reading Wumpy's instructions before sending`)
+    await warming.done
+  }
 }
 
 /** Why Ollama is not ready, when Wumpy has tried to start it (main/ollama.ts). */
@@ -1361,7 +1393,11 @@ function registerIpc(): void {
   let known = settings.all()
   settings.onChange((next) => {
     for (const change of diffSettings(known, next)) journal.add(change.kind, change.what)
+    /* A model on this computer just picked: start reading Wumpy's
+       instructions into it now, not at the next 30-second look. */
+    const switched = next.model !== known.model
     known = next
+    if (switched && providerFor(next.model) === 'ollama') void warmLocal()
   })
 
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<WumpySettings>) => {
@@ -1395,6 +1431,7 @@ function registerIpc(): void {
     const wantedProvider = providerFor(activeModel())
     if (wantedProvider && PROVIDERS[wantedProvider].keyless && !localUp.has(wantedProvider)) await wakeLocal()
     const model = resolveModel()
+    if (model && providerFor(model) === 'ollama') await localTurnReady(model)
 
     if (!model) {
       // Not a missing install any more - there is nothing to install. It is a

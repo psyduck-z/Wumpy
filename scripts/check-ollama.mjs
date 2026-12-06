@@ -56,7 +56,10 @@ check('and why it is not ready says what happened', /this\.local\.why\?\.\(provi
 const N = await load('src/shared/ollamanative.ts', 'ollama-native')
 const long = { model: 'qwen3.5:35b-a3b', stream: true, temperature: 0.3, max_tokens: 32_000, messages: [{ role: 'system', content: 'x'.repeat(56_000) }, { role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] }] }
 check('Wumpy\'s 14k-token prompt gets a 32k context, not Ollama\'s 4k', N.contextFor(long), 32_768)
-check('a short chat still gets 16k, so the size rarely changes', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }), 16_384)
+check('a short chat still gets 32k, so the size rarely changes', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }), 32_768)
+/* The warm-up's short instructions (about 22,500 characters) and a real first message (a little more) used to straddle 16k: one load, then a reload. */
+const sized = (chars) => N.contextFor({ model: 'm', messages: [{ role: 'system', content: 'x'.repeat(chars) }, { role: 'user', content: 'hi' }] })
+check('the warm-up and the first message land on one size: no reload between', [sized(22_500), sized(26_000), sized(64_000)], [32_768, 32_768, 32_768])
 check('never less than last time: going down reloads the model', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, 65_536), 65_536)
 check('never more than the model holds', N.contextFor(long, 0, 8_192), 8_192)
 const nat = N.toNative(long, 32_768)
@@ -89,7 +92,11 @@ check('a warm-up and the turn after it land on the same context, so nothing relo
 check('kept loaded for half an hour, not five minutes', N.toNative({ model: 'm', messages: [] }, 16_384).keep_alive, '30m')
 check('a local model gets the short form of the instructions', /lean: settings\.get\('leanPrompt'\) \|\| process\.env\.WUMPY_LEAN === '1' \|\| providerFor\(activeModel\(\)\) === 'ollama'/.test(main), true)
 check('titles and summaries go elsewhere, not into what Ollama has read', /function backgroundModel[\s\S]{0,700}providerFor\(model\) === 'ollama'\) return cloud\?\.ready\(DEFAULT_MODEL\)\.ok \? DEFAULT_MODEL : null/.test(main), true)
-check('the instructions are read in ahead of the first message', /async function warmLocal[\s\S]{0,900}max_tokens: 1/.test(main) && /checkLocal\(\)\.then\(\(\) => warmLocal\(\)\)/.test(main), true)
+check('the instructions are read in ahead of the first message', /function warmLocal\(\)[\s\S]{0,1200}max_tokens: 1/.test(main) && /checkLocal\(\)\.then\(\(\) => warmLocal\(\)\)/.test(main), true)
+
+check('a message sent while the warm-up reads waits for it, then uses what it read', /if \(model && providerFor\(model\) === 'ollama'\) await localTurnReady\(model\)/.test(main) && /async function localTurnReady[\s\S]{0,300}await warming\.done/.test(main), true)
+check('a failed warm-up is not tried again for ten minutes, and says why in the log', /WARM_AGAIN_MS = 10 \* 60_000/.test(main) && /could not read Wumpy's instructions into \$\{model\} ahead of time \(\$\{s\}s\): \$\{why\}/.test(main), true)
+check('picking a local model starts the warm-up at once', /switched && providerFor\(next\.model\) === 'ollama'\) void warmLocal\(\)/.test(main), true)
 
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)

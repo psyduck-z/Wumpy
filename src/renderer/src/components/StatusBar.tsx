@@ -3,6 +3,7 @@ import type { ApprovalMode, ContextUsage } from '@shared/types'
 import { MIDTASK_AT, SEND_AT, fullness } from '@shared/pressure'
 import type { PoolView } from '@shared/pool'
 import { keyCommandFor } from '../quota'
+import { providerFor } from '@shared/cloud'
 import type { ChatStats } from '../hooks/useChat'
 
 /**
@@ -365,7 +366,13 @@ export function StatusBar({
           {stats.liveTokens === 0 && (
             <>
               <span className="status-sep">·</span>
-              <span className="status-num is-waiting">waiting for the model</span>
+              {/* A model on this computer (name:tag, no slash) is not queued
+                  anywhere: the wait is it loading and reading Wumpy's
+                  instructions, minutes on a laptop - said, so a long wait
+                  reads as work and not as a hang. */}
+              <span className="status-num is-waiting" title={providerFor(model) === 'ollama' ? 'A model on this computer reads everything it is sent before its first word. The first message after picking it takes longest; later ones reuse what it read.' : undefined}>
+                {providerFor(model) === 'ollama' ? 'reading on this computer' : 'waiting for the model'}
+              </span>
             </>
           )}
           {stats.liveTokens > 0 && (

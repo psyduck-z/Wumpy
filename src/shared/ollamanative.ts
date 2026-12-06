@@ -31,8 +31,17 @@ export interface OpenAiRequest {
   max_tokens?: number
 }
 
-/** The least context asked for, and the steps above it. Steps, so it rarely changes: a change reloads the model. */
-const LEAST_CTX = 16_384
+/**
+ * The least context asked for, and the steps above it. Steps, so it rarely
+ * changes: a change reloads the model and throws away what it had read.
+ *
+ * 32k, not 16k: Wumpy's short instructions with room for a reply came to
+ * just under 16k and a real message to just over it, so the warm-up loaded
+ * the model at one size and the first message reloaded it at the next - a
+ * 37 GB model read from disk again, and every instruction read again, before
+ * the first word. Every ordinary turn fits in 32k.
+ */
+const LEAST_CTX = 32_768
 /** What a reply is given room for when the request does not say. */
 const REPLY_ROOM = 8_192
 
