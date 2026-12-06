@@ -38,6 +38,10 @@ import { dataUrl, visionTask } from '@shared/vision'
 import type { ChatOptions, StreamFailure, StreamHandlers, StreamStats } from './stream'
 import type { KeyStore } from './keys'
 import { tokensPerSecond } from '@shared/speed'
+import { chatFetch } from './ollamachat'
+
+/** How long a model on this computer may read a prompt before its first word. */
+const LOCAL_FIRST_MS = 15 * 60_000
 
 /**
  * The hosted half of the model layer.
@@ -372,7 +376,7 @@ export class CloudClient {
     seen.push(Date.now())
     recentRequests.set(provider, seen)
     try {
-      const res = await fetch(`${PROVIDERS[provider].base}/chat/completions`, {
+      const res = await chatFetch(provider, {
         method: 'POST',
         headers: this.headers(provider, index),
         body: JSON.stringify({
@@ -450,7 +454,7 @@ export class CloudClient {
     let status = 0
     try {
       heard(true)
-      const res = await fetch(`${PROVIDERS[provider].base}/chat/completions`, {
+      const res = await chatFetch(provider, {
         method: 'POST',
         headers: this.headers(provider, index),
         body: JSON.stringify({
@@ -969,7 +973,7 @@ export class CloudClient {
     const index = this.separate(provider) ? lane % count : 0
     await pace(provider, index, 0, this.separate(provider))
     try {
-      const res = await fetch(`${PROVIDERS[provider].base}/chat/completions`, {
+      const res = await chatFetch(provider, {
         method: 'POST',
         headers: this.headers(provider, index),
         body: JSON.stringify({
@@ -1055,7 +1059,7 @@ export class CloudClient {
 
     const started = Date.now()
     try {
-      const res = await fetch(`${PROVIDERS[provider].base}/chat/completions`, {
+      const res = await chatFetch(provider, {
         method: 'POST',
         headers: this.headers(provider, index),
         body: JSON.stringify({
@@ -1241,13 +1245,22 @@ export class CloudClient {
      */
     let hitCap = false
     let cap: ReturnType<typeof setTimeout> | null = null
+    /*
+     * A model on this computer says nothing at all while it reads the
+     * prompt, and on a laptop that is minutes: 7,600 tokens took over three
+     * on this one's CPU. So before its first word it gets LOCAL_FIRST_MS;
+     * after, the usual silence.
+     */
+    let waits = 0
     const waitAgain = (): void => {
       if (opts.maxTurnMs <= 0) return
       if (cap) clearTimeout(cap)
+      /* The first wait is the one before anything has arrived. */
+      const local = PROVIDERS[provider].keyless && waits++ === 0
       cap = setTimeout(() => {
         hitCap = true
         controller.abort()
-      }, opts.maxTurnMs)
+      }, local ? Math.max(opts.maxTurnMs, LOCAL_FIRST_MS) : opts.maxTurnMs)
     }
     waitAgain()
 
@@ -1442,7 +1455,7 @@ export class CloudClient {
         return null
       }
       await pace(provider, index, 0, this.separate(provider))
-      const res = await fetch(`${PROVIDERS[provider].base}/chat/completions`, {
+      const res = await chatFetch(provider, {
         method: 'POST',
         headers: this.headers(provider, index),
         body: JSON.stringify(body),
@@ -1864,7 +1877,7 @@ export class CloudClient {
          yet is what made a compaction block the answer it was making room
          for, which is the one moment the user is already waiting. */
       await pace(provider, index, 0, this.separate(provider))
-      const res = await fetch(`${PROVIDERS[provider].base}/chat/completions`, {
+      const res = await chatFetch(provider, {
         method: 'POST',
         headers: this.headers(provider, index),
         body: JSON.stringify({

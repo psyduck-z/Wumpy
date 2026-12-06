@@ -1,0 +1,167 @@
+/**
+ * Ollama through its own API, not the OpenAI-shaped one: "Ollama returned
+ * 400: the prompt is longer than the current context length... adjust the
+ * context length in settings", on Qwen 3.5 35B A3B, instantly.
+ *
+ * Wumpy's instructions alone are about 14,000 tokens. Ollama loads a model
+ * with the context its settings give it - 4,096 by default, less on a small
+ * machine - and the OpenAI-shaped endpoint has no way to ask for more: an
+ * older Ollama cut the prompt down without a word (2,050 tokens kept, here),
+ * a newer one refuses it. Its own /api/chat takes `options.num_ctx` per
+ * request, so that is what is sent, sized to the prompt; the answer is turned
+ * back into the OpenAI shape, so nothing past the request changes.
+ *
+ * Pure, for scripts/check-ollama.mjs; main/ollamachat.ts does the fetching.
+ */
+
+interface Part {
+  type?: string
+  text?: string
+  image_url?: { url?: string } | string
+}
+interface OpenAiMessage {
+  role: string
+  content: string | Part[] | null
+}
+export interface OpenAiRequest {
+  model: string
+  messages: OpenAiMessage[]
+  stream?: boolean
+  temperature?: number
+  max_tokens?: number
+}
+
+/** The least context asked for, and the steps above it. Steps, so it rarely changes: a change reloads the model. */
+const LEAST_CTX = 16_384
+/** What a reply is given room for when the request does not say. */
+const REPLY_ROOM = 4_096
+
+/**
+ * The context to ask for: the prompt (a character in three, which over- rather
+ * than under-counts) and room for the reply, rounded up to a power of two,
+ * never below what this model was last given (`before`: going down reloads it
+ * for nothing) and never above what the model can hold (`most`).
+ */
+export function contextFor(req: OpenAiRequest, before = 0, most = 131_072): number {
+  let chars = 0
+  let images = 0
+  for (const m of req.messages) {
+    if (typeof m.content === 'string') chars += m.content.length
+    else for (const p of m.content ?? []) (p.type === 'image_url' ? images++ : (chars += (p.text ?? '').length))
+  }
+  /* The reply's room capped: a request allowing 32k of answer would otherwise ask for a context, and the memory, it never uses. */
+  const needed = Math.ceil(chars / 3) + images * 1_100 + Math.min(req.max_tokens ?? REPLY_ROOM, 8_192) + 256
+  let ctx = LEAST_CTX
+  while (ctx < needed) ctx *= 2
+  return Math.max(Math.min(Math.max(ctx, before), most), Math.min(LEAST_CTX, most))
+}
+
+/** A data: URL's base64, which is what Ollama takes for a picture. */
+function base64Of(url: string): string | null {
+  const m = /^data:[^;,]+;base64,(.+)$/s.exec(url)
+  return m ? m[1] : null
+}
+
+/** The request for /api/chat. */
+export function toNative(req: OpenAiRequest, numCtx: number): Record<string, unknown> {
+  const messages = req.messages.map((m) => {
+    if (typeof m.content === 'string' || m.content === null) return { role: m.role, content: m.content ?? '' }
+    const text: string[] = []
+    const images: string[] = []
+    for (const p of m.content) {
+      if (p.type === 'image_url') {
+        const url = typeof p.image_url === 'string' ? p.image_url : (p.image_url?.url ?? '')
+        const b64 = base64Of(url)
+        if (b64) images.push(b64)
+      } else if (typeof p.text === 'string') text.push(p.text)
+    }
+    return { role: m.role, content: text.join('\n'), ...(images.length ? { images } : {}) }
+  })
+  return {
+    model: req.model,
+    messages,
+    stream: req.stream !== false,
+    /* Wumpy asks every Ollama model not to think out loud (thinkingKwargsFor). */
+    think: false,
+    options: {
+      num_ctx: numCtx,
+      ...(typeof req.temperature === 'number' ? { temperature: req.temperature } : {}),
+      ...(typeof req.max_tokens === 'number' ? { num_predict: req.max_tokens } : {})
+    }
+  }
+}
+
+interface NativeLine {
+  message?: { content?: string; thinking?: string }
+  done?: boolean
+  done_reason?: string
+  prompt_eval_count?: number
+  eval_count?: number
+  error?: string
+}
+
+function finish(reason: string | undefined): string {
+  return reason === 'length' ? 'length' : 'stop'
+}
+
+/** One line of /api/chat's stream, as the server-sent events the OpenAI shape would have sent. */
+export function streamLine(line: string): string {
+  if (!line.trim()) return ''
+  let n: NativeLine
+  try {
+    n = JSON.parse(line) as NativeLine
+  } catch {
+    return ''
+  }
+  if (n.error) return `data: ${JSON.stringify({ error: { message: n.error } })}\n\n`
+  const delta: Record<string, string> = {}
+  if (n.message?.content) delta.content = n.message.content
+  if (n.message?.thinking) delta.reasoning = n.message.thinking
+  if (!n.done) return Object.keys(delta).length ? `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n` : ''
+  const usage = { prompt_tokens: n.prompt_eval_count ?? 0, completion_tokens: n.eval_count ?? 0, total_tokens: (n.prompt_eval_count ?? 0) + (n.eval_count ?? 0) }
+  return (
+    (Object.keys(delta).length ? `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n` : '') +
+    `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: finish(n.done_reason) }], usage })}\n\n` +
+    'data: [DONE]\n\n'
+  )
+}
+
+/** A whole answer (stream: false), in the OpenAI shape. */
+export function wholeAnswer(body: string): string {
+  let n: NativeLine
+  try {
+    n = JSON.parse(body) as NativeLine
+  } catch {
+    return body
+  }
+  if (n.error) return JSON.stringify({ error: { message: n.error } })
+  return JSON.stringify({
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content: n.message?.content ?? '', ...(n.message?.thinking ? { reasoning: n.message.thinking } : {}) },
+        finish_reason: finish(n.done_reason)
+      }
+    ],
+    usage: { prompt_tokens: n.prompt_eval_count ?? 0, completion_tokens: n.eval_count ?? 0, total_tokens: (n.prompt_eval_count ?? 0) + (n.eval_count ?? 0) }
+  })
+}
+
+/** An error body from Ollama ({"error": "..."}) in the OpenAI shape, whose "message" Wumpy reads. */
+export function errorBody(body: string): string {
+  try {
+    const n = JSON.parse(body) as { error?: unknown }
+    if (typeof n.error === 'string') return JSON.stringify({ error: { message: n.error } })
+  } catch {
+    /* Not JSON: passed on as it came. */
+  }
+  return body
+}
+
+/** The model's own ceiling, from /api/show's model_info ("qwen35moe.context_length": 262144). */
+export function contextLimit(show: unknown): number | null {
+  const info = (show as { model_info?: Record<string, unknown> } | null)?.model_info
+  if (!info || typeof info !== 'object') return null
+  for (const [k, v] of Object.entries(info)) if (k.endsWith('.context_length') && typeof v === 'number' && v > 0) return v
+  return null
+}

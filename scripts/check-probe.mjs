@@ -599,7 +599,7 @@ const app = readFileSync('src/renderer/src/App.tsx', 'utf8')
  */
 check('concurrency is bounded by the budgets', /Array\.from\(\{ length: lanes \}/.test(cloud), true)
 check('and one key is one lane', C.budgetsFor('nvidia', 1), 1)
-check('it honours the pacer', /await pace\(provider, index, 0, this\.separate\(provider\)\)[\s\S]{0,400}chat\/completions/.test(cloud), true)
+check('it honours the pacer', /await pace\(provider, index, 0, this\.separate\(provider\)\)[\s\S]{0,400}chatFetch\(provider, /.test(cloud), true)
 
 /* Small on purpose: this measures whether words come back, not how many. */
 check('it asks for very little', /max_tokens: 16\b/.test(cloud), true)

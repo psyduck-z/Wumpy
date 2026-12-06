@@ -52,5 +52,27 @@ check('a refusal the old bug saved is cleared', /if \(PROVIDERS\[provider\]\.key
 check('before a request, a stopped Ollama is started and waited for', /refresh: wakeLocal/.test(main) && /startOllama\(/.test(main), true)
 check('and why it is not ready says what happened', /this\.local\.why\?\.\(provider\) \|\|/.test(cloud), true)
 
+/* --------------------------------- its own API, with room for the prompt */
+const N = await load('src/shared/ollamanative.ts', 'ollama-native')
+const long = { model: 'qwen3.5:35b-a3b', stream: true, temperature: 0.3, max_tokens: 32_000, messages: [{ role: 'system', content: 'x'.repeat(56_000) }, { role: 'user', content: [{ type: 'text', text: 'what is this?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] }] }
+check('Wumpy\'s 14k-token prompt gets a 32k context, not Ollama\'s 4k', N.contextFor(long), 32_768)
+check('a short chat still gets 16k, so the size rarely changes', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }), 16_384)
+check('never less than last time: going down reloads the model', N.contextFor({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }, 65_536), 65_536)
+check('never more than the model holds', N.contextFor(long, 0, 8_192), 8_192)
+const nat = N.toNative(long, 32_768)
+check('the context goes as options.num_ctx', nat.options, { num_ctx: 32_768, temperature: 0.3, num_predict: 32_000 })
+check('no thinking out loud', nat.think, false)
+check('a picture goes as Ollama wants it', nat.messages[1], { role: 'user', content: 'what is this?', images: ['QUJD'] })
+check('a word streamed is a delta', N.streamLine('{"message":{"role":"assistant","content":"Hi"},"done":false}'), 'data: {"choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":null}]}\n\n')
+check('the end carries the counts and [DONE]', /"finish_reason":"length"[\s\S]*"prompt_tokens":7603,"completion_tokens":9[\s\S]*data: \[DONE\]/.test(N.streamLine('{"done":true,"done_reason":"length","prompt_eval_count":7603,"eval_count":9}')), true)
+check('an error in the stream is one Wumpy reads', N.streamLine('{"error":"model ran out of memory"}'), 'data: {"error":{"message":"model ran out of memory"}}\n\n')
+check('an error body too', N.errorBody('{"error":"the prompt is longer than the context"}'), '{"error":{"message":"the prompt is longer than the context"}}')
+check('the model\'s ceiling is read from /api/show', N.contextLimit({ model_info: { 'general.architecture': 'qwen35moe', 'qwen35moe.context_length': 262144 } }), 262144)
+const chat = readFileSync('src/main/ollamachat.ts', 'utf8')
+check('every chat request goes through chatFetch', (cloud.match(/await chatFetch\(provider, \{/g) ?? []).length, 6)
+check('and none straight to /chat/completions', /fetch\(`\$\{PROVIDERS\[provider\]\.base\}\/chat\/completions`/.test(cloud), false)
+check('Ollama by node:http, with no five-minute header limit', /request\(url, \{ method: 'POST'/.test(chat) && /post\(`\$\{ollamaRoot\(\)\}\/api\/chat`/.test(chat), true)
+check('a local model gets fifteen minutes before its first word', /LOCAL_FIRST_MS = 15 \* 60_000/.test(cloud) && /keyless && waits\+\+ === 0/.test(cloud), true)
+
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)
