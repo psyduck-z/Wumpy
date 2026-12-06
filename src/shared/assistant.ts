@@ -5,7 +5,7 @@ import { LINUX_WRITE_PROMPT, WRITE_PROMPT } from './writefile'
 import { LOOK_PROMPT } from './look'
 import { STUBS, type Capability } from './needs'
 import { SEARCH_ENGINES, type SearchEngine } from './links'
-import { LEAN_NO_SHELL, LEAN_PROMPT, LEAN_READ_ONLY, middlePrompt } from './lean'
+import { LEAN_NO_SHELL, LEAN_PROMPT, LEAN_READ_ONLY, middlePrompt, quickPrompt } from './lean'
 import { agentsPrompt, agentsStub } from './agents'
 import { runsInOllamaCloud } from './cloud'
 
@@ -1674,6 +1674,11 @@ lean?: boolean
    */
   local?: boolean
   /**
+   * The few hundred tokens of @shared/lean quickPrompt instead of all of it:
+   * a model on this computer, with WumpySettings.localQuick on.
+   */
+  quick?: boolean
+  /**
    * Which machine the prompt is for: Linux gets bash and Omarchy's tools in
    * place of PowerShell, and no Windows screen-automation section (its
    * helper is Windows-only). Absent means Windows, as it always was.
@@ -1814,6 +1819,7 @@ export function shellFor(needs?: readonly Capability[]): string {
 
 /** The sections, in the order they are sent, with the empties dropped. */
 export function promptSections(shape: PromptShape): string[] {
+  if (shape.quick) return [quickPrompt(shape.platform, shape.scope, shape.search)]
   if (shape.platform === 'linux') return linuxSections(shape)
   const { scope, search, screen, browser, quota } = shape
   /*

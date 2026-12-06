@@ -113,5 +113,21 @@ check('every local request is logged going out, refused, failed, first word and 
   check('local models get it', /local: providerFor\(activeModel\(\)\) === 'ollama'/.test(main), true)
 }
 
+/* ------------------------- quick replies: "after 2 minutes it finally replied" */
+{
+  const A = await load('src/shared/assistant.ts', 'assistant-quick')
+  const base = { scope: 'full', search: true, screen: true, browser: true, quota: false, lean: true, local: true, needs: undefined, sees: true, agents: 2 }
+  for (const platform of ['win32', 'linux']) {
+    check(`quick: a few hundred tokens of instructions (${platform})`, A.preambleTokens({ ...base, platform, quick: true }) < 400, true)
+  }
+  const win = A.assemblePrompt({ ...base, platform: 'win32', quick: true })
+  check('quick still runs a command and searches, and keeps facts', ['```wumpy-run', 'PowerShell 5.1', '```wumpy-search', '<remember>'].every((w) => win.includes(w)), true)
+  check('bash on Linux', A.assemblePrompt({ ...base, platform: 'linux', quick: true }).includes('```wumpy-run-bash'), true)
+  check('no commands when commands are off', /cannot run commands/.test(A.assemblePrompt({ ...base, scope: 'none', platform: 'win32', quick: true })) && !A.assemblePrompt({ ...base, scope: 'none', platform: 'win32', quick: true }).includes('wumpy-run'), true)
+  check('read-only says so', /Only commands that read/.test(A.assemblePrompt({ ...base, scope: 'read', platform: 'win32', quick: true })), true)
+  check('on by default, for local models only', /quick: quickLocal\(\)/.test(main) && /function quickLocal\(\)[\s\S]{0,120}providerFor\(activeModel\(\)\) === 'ollama' && settings\.get\('localQuick'\) !== false/.test(main) && /localQuick: true/.test(readFileSync('src/shared/defaults.ts', 'utf8')), true)
+  check('quick facts: date, where commands run, memory - not folders or skills', /if \(quickLocal\(\)\) \{[\s\S]{0,900}notes\.forPrompt\(\)[\s\S]{0,80}\.\.\.actions\s+\]/.test(main), true)
+}
+
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)

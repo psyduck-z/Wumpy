@@ -484,6 +484,9 @@ export function SettingsTab({
         <Row what="Short instructions" sub={ON_LINUX ? 'Windows only — on Linux each turn already gets only the rules it needs' : 'about 2,500 fewer tokens a turn'} cmd="/lean">
           <Toggle on={settings.leanPrompt} label="Short instructions" onChange={toggle('leanPrompt')} />
         </Row>
+        <Row what="Quick replies on local models" sub="a model on this computer reads a few hundred words before answering, not thousands: replies in seconds. Commands and search still work; screen, apps and files need this off">
+          <Toggle on={settings.localQuick ?? true} label="Quick replies on local models" onChange={toggle('localQuick')} />
+        </Row>
         <Row what="Re-rank models" sub="measures their speed on your spare key" cmd="/rank">
           <Toggle on={settings.autoRank} label="Re-rank models" onChange={(next) => void window.wumpy.rank.set({ on: next }).then(() => onPatch({}))} />
         </Row>

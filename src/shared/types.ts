@@ -698,6 +698,14 @@ export interface WumpySettings {
    */
   leanPrompt: boolean
   /**
+   * Quick replies on a model running on this computer (Ollama): a few
+   * hundred tokens of instructions and facts instead of thousands, so a
+   * laptop answers in seconds, not minutes ("after 2 minutes it finally
+   * replied"). Commands and web search still work; the screen, opening
+   * apps, writing files and background agents need it off.
+   */
+  localQuick: boolean
+  /**
    * Whether the one-time move off Google has already happened.
    *
    * Google left the picker, but `providerFor` still routes `gemini-*` so a

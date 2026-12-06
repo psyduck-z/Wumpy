@@ -86,6 +86,8 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   // Off: the saving is large and measured, the shorter wording is not. The
   // full text is what is known to work on this model. See WumpySettings.
   leanPrompt: false,
+  // See WumpySettings.localQuick.
+  localQuick: true,
 
   /* False so an existing settings file is migrated once; a fresh install
      starts on DEFAULT_MODEL anyway and the migration finds nothing to do. */

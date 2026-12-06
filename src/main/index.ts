@@ -1062,6 +1062,11 @@ function buildFacts(messages: ChatRequest['messages']): string[] {
   ]
 }
 
+/** A model on this computer with quick replies on (WumpySettings.localQuick): a few hundred tokens of instructions and facts. */
+function quickLocal(): boolean {
+  return providerFor(activeModel()) === 'ollama' && settings.get('localQuick') !== false
+}
+
 function factsFor(
   chatTitle: string | null,
   actions: string[] = [],
@@ -1084,6 +1089,22 @@ function factsFor(
     .filter((m) => m.role === 'user' && (!stamped || typeof m.sentAt === 'number'))
     .map((m) => (typeof m.content === 'string' ? m.content : ''))
   const now = new Date()
+  /* Quick replies on a local model: the date, where commands run, and what
+     they asked it to remember - not the folders, skills or style, which a
+     laptop would spend most of a minute reading on every message. */
+  if (quickLocal()) {
+    return [
+      `Facts: today is ${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`,
+      ...(messages.some((m) => typeof m.sentAt === 'number') ? ['- Their messages start with [sent <day>, <time>], added by the app; the newest is now. Never write one yourself.'] : []),
+      process.platform === 'win32'
+        ? `- Windows; commands run from ${settings.get('shellCwd') || homedir()}.`
+        : `- Arch Linux (Omarchy, Hyprland); commands run in bash from ${settings.get('shellCwd') || homedir()}.`,
+      ...(incognito ? ['- Incognito chat: nothing is remembered from it.'] : notes.forPrompt()),
+      ...actions
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
   return [
     'Facts about right now. If the user asks about any of these, just state the answer.',
     `- Today is ${now.toLocaleDateString('en-GB', {
@@ -1223,6 +1244,7 @@ function promptShape(
        bench should not have to write the user's settings file to run. */
     lean: settings.get('leanPrompt') || process.env.WUMPY_LEAN === '1' || providerFor(activeModel()) === 'ollama',
     local: providerFor(activeModel()) === 'ollama',
+    quick: quickLocal(),
     platform: process.platform === 'linux' ? 'linux' : process.platform === 'darwin' ? 'darwin' : 'win32',
     hands: LinuxDesktop.available(),
     /* Which of the two screen sections is true for this model. The bytes are
