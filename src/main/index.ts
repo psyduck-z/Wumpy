@@ -169,7 +169,7 @@ import { PAGE_ROUNDS, excerpts, pageErrorText } from '@shared/pagecheck'
 import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
-import { startOllama } from './ollama'
+import { findOllama, startOllama } from './ollama'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -582,6 +582,20 @@ function activeModel(): string {
  * it worth keeping. activeModel already steps round one that a synced
  * setting brings in; this puts the setting itself right.
  */
+/**
+ * Off a local Ollama model on a device with no Ollama: one picked on another
+ * device used to arrive by settings sync ("Settings from E14G6: the model")
+ * and fail every message here. Local choices no longer sync; this puts right
+ * one that already came.
+ */
+function moveOffMissingLocal(): void {
+  const chosen = settings.get('model')
+  if (!chosen || providerFor(chosen) !== 'ollama') return
+  if (findOllama(process.platform, process.env, existsSync).kind !== 'missing') return
+  settings.patch({ model: DEFAULT_MODEL })
+  console.log(`[wumpy] moved off ${chosen}: Ollama is not on this computer, now ${DEFAULT_MODEL}`)
+}
+
 function moveOffGone(): void {
   const chosen = settings.get('model')
   if (!chosen || !isGoneModel(chosen)) return
@@ -1323,6 +1337,11 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.chatSend, async (_e, req: ChatRequest) => {
     const assistant = currentAssistant()
+    /* Ollama asked, and started if it is installed and stopped, before it is
+       called unreachable: this used to decide from the last poll, and then
+       told someone on a local model to go and get an "Ollama key". */
+    const wantedProvider = providerFor(activeModel())
+    if (wantedProvider && PROVIDERS[wantedProvider].keyless && !localUp.has(wantedProvider)) await wakeLocal()
     const model = resolveModel()
 
     if (!model) {
@@ -1332,7 +1351,9 @@ function registerIpc(): void {
       const provider = providerFor(wanted)
       panel.send(IPC.chatError, {
         requestId: req.requestId,
-        message: provider
+        message: provider && PROVIDERS[provider].keyless
+          ? (cloud?.ready(wanted).why ?? `${PROVIDERS[provider].label} is not running on this computer.`)
+          : provider
           ? `${wanted} needs a ${PROVIDERS[provider].label} key. ` +
             `Add one with \`/key ${provider} <key>\`, or get one at ${PROVIDERS[provider].keyUrl}`
           : `${wanted} is not a model Wumpy knows how to reach. Pick one with /model.`
@@ -3580,6 +3601,7 @@ void app.whenReady().then(async () => {
      ask for it during this same boot. */
   moveOffGoogle()
   moveOffGone()
+  moveOffMissingLocal()
   moveToChosenVoice()
   chats = new ChatStore()
   inputHistory = new InputHistory()

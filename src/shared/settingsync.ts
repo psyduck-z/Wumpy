@@ -96,6 +96,11 @@ export function shareText(current: WumpySettings, stamps: Stamps): { text: strin
   return { text: JSON.stringify({ v: 1, s }), at: Math.max(...keys.map((k) => stamps[k] as number)) }
 }
 
+/** An Ollama model by name (`qwen3.6:35b-a3b`): a colon, no slash - see providerFor. */
+function isLocalModel(v: unknown): boolean {
+  return typeof v === 'string' && !v.includes('/') && v.includes(':')
+}
+
 /** Whether a value from another device is one this setting can hold. */
 function fitting(k: SharedKey, v: unknown): boolean {
   const d = DEFAULT_SETTINGS[k]
@@ -157,6 +162,9 @@ export function merge(
   for (const k of SHARED_KEYS) {
     const theirs = incoming[k]
     if (!theirs) continue
+    /* A model on one computer's Ollama is that computer's: not sent to a
+       device that may not have it, and not overwritten by another's pick. */
+    if (k === 'model' && (isLocalModel(current[k]) || isLocalModel(theirs.v))) continue
     if (!wins(theirs, { v: current[k], at: stamps[k] ?? 0 })) continue
     next[k] = theirs.at
     if (!same(current[k], theirs.v)) {

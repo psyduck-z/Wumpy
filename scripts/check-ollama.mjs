@@ -74,5 +74,15 @@ check('and none straight to /chat/completions', /fetch\(`\$\{PROVIDERS\[provider
 check('Ollama by node:http, with no five-minute header limit', /request\(url, \{ method: 'POST'/.test(chat) && /post\(`\$\{ollamaRoot\(\)\}\/api\/chat`/.test(chat), true)
 check('a local model gets fifteen minutes before its first word', /LOCAL_FIRST_MS = 15 \* 60_000/.test(cloud) && /keyless && waits\+\+ === 0/.test(cloud), true)
 
+/* ------------------------- a local model stays on the computer that has it */
+const S = await load('src/shared/settingsync.ts', 'ollama-settingsync')
+const D = await load('src/shared/defaults.ts', 'ollama-defaults')
+const here = { ...D.DEFAULT_SETTINGS, model: 'nvidia/nemotron-3-ultra-550b-a55b' }
+check('a local model picked on another device is not taken ("Settings from E14G6: the model")', S.merge(here, {}, { model: { v: 'qwen3.6:35b-a3b', at: Date.now() } }).changed, [])
+check('nor is a local choice here overwritten by another device\'s pick', S.merge({ ...here, model: 'qwen3.6:35b-a3b' }, {}, { model: { v: 'nvidia/nemotron-3-ultra-550b-a55b', at: Date.now() } }).changed, [])
+check('a hosted model still syncs', S.merge(here, {}, { model: { v: 'z-ai/glm-5.3-flash', at: Date.now() } }).changed, ['model'])
+check('one that already came is moved off where there is no Ollama', /function moveOffMissingLocal[\s\S]{0,700}kind !== 'missing'\) return/.test(main) && /moveOffGone\(\)\n  moveOffMissingLocal\(\)/.test(main), true)
+check('a message to a stopped Ollama starts it first, and says why, not "get a key"', /await wakeLocal\(\)\n    const model = resolveModel\(\)/.test(main) && /PROVIDERS\[provider\]\.keyless\n          \? \(cloud\?\.ready\(wanted\)\.why/.test(main), true)
+
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)
