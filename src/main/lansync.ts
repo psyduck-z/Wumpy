@@ -373,10 +373,11 @@ export interface LanStore {
 
 /**
  * Things the store carries that are merged rather than replaced: the
- * settings, setting by setting (@shared/settingsync). Both sides end with
- * the merge of the two, in the same sync.
+ * settings, setting by setting (@shared/settingsync), and memory, line by
+ * line (@shared/memorysync). Both sides end with the merge of the two, in
+ * the same sync.
  */
-const MERGED = new Set(['@settings'])
+const MERGED = new Set(['@settings', '@memory'])
 
 /** How many devices one network holds: an introduction past it is ignored. */
 const MAX_PEERS = 32

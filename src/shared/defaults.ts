@@ -121,6 +121,8 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   shareGallery: true,
   // See WumpySettings.shareKeys. Wi-Fi paired devices only, never GitHub.
   shareKeys: true,
+  // See WumpySettings.shareMemory. Wi-Fi paired devices only, never GitHub.
+  shareMemory: true,
 
   // See WumpySettings.lanSync. On, and nothing runs until a device is paired.
   lanSync: true

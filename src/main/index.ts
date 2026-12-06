@@ -82,6 +82,8 @@ import { micState } from './btmic'
 import { launchPath } from '@shared/launchpath'
 import { folderFacts, resolveUserFolders } from './folders'
 import { ContextStore } from './context'
+import { MemoryShare } from './memoryshare'
+import { SHARED_MEMORY, memoryWords } from '@shared/memorysync'
 import { SkillStore } from './skills'
 import { SkillSync, type SyncResult } from './skillsync'
 import { LAN_PORT, LanSync, pairCode } from './lansync'
@@ -271,6 +273,8 @@ let lanSync: LanSync
 let theGallery: Gallery | null = null
 /** The settings that follow them to their paired devices (@shared/settingsync). */
 let settingsShare: SettingsShare
+/** Memory changed here: the paired devices are told to come for it (MemoryShare). */
+let shareMemoryNow: () => void = () => {}
 let usage: UsageStore
 let pools: PoolStore
 let ranker: Ranker
@@ -3386,9 +3390,11 @@ ${command}`
   ipcMain.handle(IPC.contextSet, (_e, req: { text: string; append?: boolean; forget?: boolean }) => {
     if (req?.forget) {
       const r = notes.forget(String(req.text ?? ''))
+      shareMemoryNow()
       return { ok: r.ok, why: r.why, text: notes.read(), truncated: notes.truncated(), removed: r.removed }
     }
     const result = req?.append ? notes.add(req.text ?? '') : notes.write(req?.text ?? '')
+    shareMemoryNow()
     const already = 'already' in result && result.already === true
     return { ok: result.ok, why: result.why, text: notes.read(), truncated: notes.truncated(), already }
   })
@@ -3659,6 +3665,11 @@ void app.whenReady().then(async () => {
   const skillStore = skills
   settingsShare = new SettingsShare(app.getPath('userData'), settings)
   const share = settingsShare
+  /* Memory too: "make memory sync" (@shared/memorysync). Wi-Fi only. */
+  const memoryShare = new MemoryShare(app.getPath('userData'), notes)
+  shareMemoryNow = () => {
+    if (settings.get('shareMemory') !== false && memoryShare.observe()) lanSync?.nudge()
+  }
   /* A shared setting changed here, by whoever: the paired devices come for it. */
   let settingsBefore = settings.all()
   settings.onChange((next) => {
@@ -3678,9 +3689,21 @@ void app.whenReady().then(async () => {
         if (voice) view[SHARED_VOICE] = voice
         const mine = settings.get('shareSettings') !== false ? share.view() : null
         if (mine) view[SHARED_SETTINGS] = mine
+        const memory = settings.get('shareMemory') !== false ? memoryShare.view() : null
+        if (memory) view[SHARED_MEMORY] = memory
         return view
       },
       put: (name, text, from) => {
+        if (name === SHARED_MEMORY) {
+          if (settings.get('shareMemory') === false) return false
+          const took = memoryShare.take(text)
+          if (took.added.length || took.removed.length) {
+            const line = `Memory from **${from ?? 'another device'}**: ${memoryWords(took.added, took.removed)}.`
+            journal.add('skill', line.replace(/\*\*/g, ''))
+            panel?.send(IPC.syncNote, line)
+          }
+          return took.ok
+        }
         if (name === SHARED_SETTINGS) {
           if (settings.get('shareSettings') === false) return false
           const took = share.take(text)

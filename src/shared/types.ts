@@ -796,6 +796,13 @@ export interface WumpySettings {
    */
   shareKeys: boolean
   /**
+   * Share memory (context.md, what they asked Wumpy to remember) with the
+   * devices paired over Wi-Fi, and take theirs: "make memory sync". Line by
+   * line: a fact kept on either is kept on both; one forgotten on one is
+   * forgotten on all (@shared/memorysync). Wi-Fi only, sealed, never GitHub.
+   */
+  shareMemory: boolean
+  /**
    * Share skills with the devices paired over Wi-Fi (`/sync pair`,
    * main/lansync.ts). On, and inert until one is paired; `/sync off` stops it.
    */
