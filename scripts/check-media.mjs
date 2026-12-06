@@ -214,8 +214,8 @@ check(
 )
 /* Named rather than counted, so adding an entry cannot quietly change
    what this asserts. */
-/* Three: DeepSeek, the fourth, was withdrawn on 3 Dec. */
-check('and that is three of the seven', C.CLOUD_MODELS.filter((m) => m.sees).length, 3)
+/* Two: DeepSeek was withdrawn on 3 Dec, and the cloud Gemma left on 6 Dec (Ollama's cloud is paid now). */
+check('and that is two of the six', C.CLOUD_MODELS.filter((m) => m.sees).length, 2)
 
 /*
  * THE EYE IS CHOSEN ON EYESIGHT, NOT ON THE LADDER.
@@ -309,7 +309,8 @@ check(
  * These two checks are what caught it, which is why they are worth
  * keeping sharp: an eye on a provider that cannot answer is not an eye.
  */
-check('both are equally accurate', C.CLOUD_MODELS.find((m) => m.id === 'gemma4:31b-cloud')?.vision?.clean, 6)
+/* The cloud Gemma, the other 6/6, is gone (6 Dec): Ollama is local models only. */
+check('the eye reads all six', C.eyeFor('z-ai/glm-5.3')?.vision?.clean, 6)
 check('and the quicker one is chosen', C.eyeFor('z-ai/glm-5.3')?.vision?.medianMs, 370)
 C.forgetBlind()
 

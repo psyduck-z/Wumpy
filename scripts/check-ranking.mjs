@@ -318,7 +318,7 @@ check('a week later it is asked again', goneLong.view.left, all.length)
 const mainSrc = readFileSync('src/main/cloud.ts', 'utf8')
 check('a 410 in a chat steps to another model, like a 404', /unusableModel = [^\n]*res\.status === 410/.test(mainSrc), true)
 const idx = readFileSync('src/main/index.ts', 'utf8')
-check('a saved withdrawn model moves to the default at start', /moveOffGone\(\)\n/.test(idx) && /!GONE_MODELS\.includes\(chosen\)/.test(idx), true)
+check('a saved withdrawn model moves to the default at start', /moveOffGone\(\)\n/.test(idx) && /!isGoneModel\(chosen\)/.test(idx), true)
 
 console.log(failed === 0 ? '\nall ranking checks correct' : `\n${failed} ranking checks FAILED`)
 process.exit(failed === 0 ? 0 : 1)

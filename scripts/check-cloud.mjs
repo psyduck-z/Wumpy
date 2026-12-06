@@ -405,7 +405,8 @@ for (const m of C.CLOUD_MODELS) {
   check(`${m.id} routes to its own provider`, C.providerFor(m.id), m.provider)
 }
 check('and offers something', C.CLOUD_MODELS.length > 0, true)
-check('the picker is no longer one provider', new Set(C.CLOUD_MODELS.map((m) => m.provider)).size > 1, true)
+/* Ollama's models come from the user's own daemon (readLocalModels), never the catalogue: its cloud ones are paid now. */
+check('the catalogue is hosted models only', C.CLOUD_MODELS.every((m) => m.provider !== 'ollama'), true)
 
 /**
  * Several variants rather than literally one, because the flash models
@@ -1382,7 +1383,8 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
      the point is the same: it was somewhere a person would pick from. */
   check('the catalogue had the slow one in the top half', rankOf(before, slow.id) <= 4, true)
   check('and today it is below everything that answers in time', rankOf(after, slow.id) > rankOf(before, slow.id), true)
-  check('the highest scorer was buried while it took two minutes', rankOf(before, deep.id) >= 8, true)
+  /* Seventh of seven since the cloud Gemma left (6 Dec): last either way. */
+  check('the highest scorer was buried while it took two minutes', rankOf(before, deep.id) >= 7, true)
   check('and leads once it is measured at six seconds', rankOf(after, deep.id), 1)
 
   /* The ladder is NOT touched. A probe asks for one short answer; it has
@@ -1446,7 +1448,7 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
 {
   const { readFileSync } = await import('node:fs')
   const tags = { data: [{ id: 'qwen3:8b' }, { id: 'llama3.2:latest' }, { id: 'minimax-m3.1-flash:cloud' }, { id: 'qwen3:8b' }, { id: 'nvidia/x' }, { id: 7 }] }
-  check('installed Ollama models are read from /models, sorted, once each', C.readLocalModels(tags, 'ollama'), ['llama3.2:latest', 'minimax-m3.1-flash:cloud', 'qwen3:8b'])
+  check('installed Ollama models are read from /models, sorted, once each, local only', C.readLocalModels(tags, 'ollama'), ['llama3.2:latest', 'qwen3:8b'])
   check('a name that routes elsewhere is not offered as local', C.readLocalModels({ data: [{ id: 'nvidia/x' }] }, 'ollama'), [])
   check('a body that is not a list is nothing', C.readLocalModels(null, 'ollama'), [])
   check('one of them picked routes to Ollama', C.providerFor('llama3.2:latest'), 'ollama')

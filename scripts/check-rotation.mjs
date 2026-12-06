@@ -237,7 +237,8 @@ check('and no wait to report', new KeyRotation(0).waitMs(T0), 0)
  */
 {
   const cloud = readFileSync('src/main/cloud.ts', 'utf8')
-  const at = cloud.indexOf('res.status === 401')
+  /* The keyed one: a keyless 401 is the model, and is handled just before it. */
+  const at = cloud.lastIndexOf('if (res.status === 401 || res.status === 403) {')
   const auth = cloud.slice(at, at + 1600)
   /* `reject`, not `rest`: it was a 24-hour rest, which expired, and the day
      roll cleared it even sooner. A refusal has to outlive both. */

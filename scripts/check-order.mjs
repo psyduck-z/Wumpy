@@ -147,12 +147,13 @@ check('and nothing else', [O.readOrdering('nemotron'), O.readOrdering('gemma4:31
   check('and the list rises by time', quick.every((m, i) => i === 0 || ms(quick[i - 1]) <= ms(m)), true)
   /*
    * A weak model is genuinely quick and this tab says so. 22/42 at 1.3s
-   * is second here and sixth on balanced, which is the difference between
+   * is second here and fifth on balanced (sixth until the cloud Gemma above
+   * it left, 6 Dec), which is the difference between
    * the two tabs stated as a fact rather than as a caption.
    */
   const weak = CAT.find((m) => m.id === 'nvidia/nemotron-3.5-lightning-30b-a3b')
   check('a model that fails half the ladder can be second on speed', quick[1].id, weak.id)
-  check('and is sixth on balanced', listed('balanced').findIndex((m) => m.id === weak.id) + 1, 6)
+  check('and is fifth on balanced', listed('balanced').findIndex((m) => m.id === weak.id) + 1, 5)
   check('the caption warns that quick is not right', /not the same as/.test(O.orderNote('speed')), true)
   /* The picker prints a caption as TEXT, not as markdown - it is a
      <p> beside the tabs, not a message. A backticked command or a

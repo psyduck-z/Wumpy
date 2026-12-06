@@ -7,6 +7,7 @@ import { STUBS, type Capability } from './needs'
 import { SEARCH_ENGINES, type SearchEngine } from './links'
 import { middlePrompt } from './lean'
 import { agentsPrompt, agentsStub } from './agents'
+import { runsInOllamaCloud } from './cloud'
 
 /**
  * Appended when Wumpy may act. The model never runs anything itself: it
@@ -1585,8 +1586,14 @@ export const GONE_MODELS: readonly string[] = [
   'deepseek-ai/deepseek-v4.1-flash',
   'deepseek-ai/deepseek-v4-pro',
   'z-ai/glm-5.3',
-  'nvidia/nemotron-3-super-120b-a12b'
+  'nvidia/nemotron-3-super-120b-a12b',
+  'gemma4:31b-cloud'
 ]
+
+/** Withdrawn, or one of Ollama's cloud models, which are all paid now. */
+export function isGoneModel(name: string): boolean {
+  return GONE_MODELS.includes(name) || runsInOllamaCloud(name)
+}
 
 /**
  * What the assistant may propose, and how much room it gets to say it.

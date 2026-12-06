@@ -273,7 +273,8 @@ check('and there is a ceiling on asking', P.MAX_RUNS, 5)
    */
   const live = [
     M('nvidia/nemotron-3-ultra-550b-a55b', 1006),
-    M('gemma4:31b-cloud', 1781),
+    /* Lightning: quick and weak, 22/42 at 1.3s. */
+    M('nvidia/nemotron-3.5-lightning-30b-a3b', 1288),
     M('z-ai/glm-5.3-flash', 4577),
     M('nvidia/nemotron-3.5-super-vl-120b-a12b', 10_923),
     M('deepseek-ai/deepseek-v4.1-flash', 112_211),
@@ -313,11 +314,11 @@ check('and there is a ceiling on asking', P.MAX_RUNS, 5)
 
   /* Below the floor the gradient still applies: seven rungs is worth
      something, so the quickest does not simply win. */
-  check('and below the floor smartness still counts', ranked[0].model !== 'gemma4:31b-cloud', true)
+  check('and below the floor smartness still counts', ranked[0].model !== 'nvidia/nemotron-3.5-lightning-30b-a3b', true)
   check(
     'a smarter model beats a quicker one',
     ranked.findIndex((p) => p.model === 'z-ai/glm-5.3-flash') <
-      ranked.findIndex((p) => p.model === 'gemma4:31b-cloud'),
+      ranked.findIndex((p) => p.model === 'nvidia/nemotron-3.5-lightning-30b-a3b'),
     true
   )
 

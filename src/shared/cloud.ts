@@ -753,40 +753,14 @@ export const CLOUD_MODELS: CloudModel[] = [
     blurb: 'Preview · 36/42 · 2.2s · 1M context, reads video · thinks out loud.'
   },
 
-  /* --- the user's own Ollama account ------------------------------------- */
-  {
-    id: 'gemma4:31b-cloud',
-    provider: 'ollama',
-    label: 'Gemma 4 31B (Ollama cloud)',
-    /**
-     * IT CAN SEE, AND THIS ENTRY SAID IT COULD NOT BY SAYING NOTHING.
-     *
-     * `sees` is absent-means-no, so the VL model was treated as the only
-     * eye in the catalogue and every screenshot bound for Gemma was
-     * replaced with the control list - or with a description borrowed from
-     * another model, which costs a second request to produce something
-     * worse than the picture this one would have read.
-     *
-     * Asked rather than assumed, by the method this file already uses: a
-     * 64x64 image, red on one side and blue on the other, and "which
-     * colour fills the LEFT half?". Measured 19 Oct through the Ollama
-     * endpoint the app actually calls: "Red" in 658ms, and - because that
-     * question has only two answers and a coin would get half of them -
-     * the mirrored image too, which came back "Blue". It is reading the
-     * pixels.
-     *
-     * Worth having for a second reason: it is on the user's own Ollama
-     * account, so a screenshot sent here costs nothing from any Wumpy
-     * quota at all.
-     */
-    sees: true,
-    /* 1,119ms when the test image was sent uncompressed and 600 when
-       it was deflated - the payload, not the model. Recorded as the
-       deflated figure, which is what the app now sends. */
-    vision: { clean: 6, of: 6, medianMs: 600, on: '2026-10-21' },
-    blurb: '35/42 · 1.8s · 6/6 eyesight. Your Ollama account — no Wumpy quota.',
-    measured: { clean: 35, of: 42, runs: 2, medianMs: 1_781, on: '2026-10-21' }
-  }
+  /*
+   * Gemma 4 31B on Ollama's cloud was here (35/42, 6/6 eyesight). Out on 6
+   * Dec: Ollama charges for every cloud model now - "local models for
+   * Ollama only, all cloud Ollama models need to pay". Signed out, it
+   * answered 401, which Wumpy took for a rejected key and turned all of
+   * Ollama off, local models included. Local models are listed from the
+   * user's own daemon instead (readLocalModels), never from here.
+   */
 ]
 
 /**
@@ -1162,13 +1136,16 @@ export function readLocalModels(body: unknown, provider: ProviderId): string[] {
   if (!Array.isArray(data)) return []
   const ids = data
     .map((m) => (m as { id?: unknown })?.id)
-    .filter((id): id is string => typeof id === 'string' && providerFor(id) === provider)
+    .filter((id): id is string => typeof id === 'string' && providerFor(id) === provider && !runsInOllamaCloud(id))
   return [...new Set(ids)].sort()
 }
 
-/** Whether an Ollama name runs on Ollama's servers rather than this computer. */
+/**
+ * Whether an Ollama name runs on Ollama's servers rather than this computer.
+ * Those are paid now, so Wumpy offers none of them: Ollama is for local models.
+ */
 export function runsInOllamaCloud(name: string): boolean {
-  return /(?:-cloud|:cloud)$/.test(name)
+  return !name.includes('/') && /(?:-cloud|:cloud)$/.test(name)
 }
 
 export function isCloudModel(model: string): boolean {

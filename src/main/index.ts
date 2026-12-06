@@ -26,7 +26,7 @@ import type {
   UsageReport,
   WumpySettings
 } from '@shared/types'
-import { CONTEXT_TOKENS, DEFAULT_MODEL, GONE_MODELS, assistantFor, assemblePrompt, type PromptShape } from '@shared/assistant'
+import { CONTEXT_TOKENS, DEFAULT_MODEL, isGoneModel, assistantFor, assemblePrompt, type PromptShape } from '@shared/assistant'
 import type { Footprint } from '@shared/footprint'
 import type { RankView, SyncInfo, Transcript, VoiceStatus, WriteResult } from '@shared/types'
 import { Ranker, type SavedSweep } from './ranker'
@@ -169,6 +169,7 @@ import { PAGE_ROUNDS, excerpts, pageErrorText } from '@shared/pagecheck'
 import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
+import { startOllama } from './ollama'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -572,7 +573,7 @@ async function compareOn(audio: Uint8Array, by: Hearer, heard: string, ms: numbe
  */
 function activeModel(): string {
   const chosen = settings.get('model')
-  return chosen && isCloudModel(chosen) && !GONE_MODELS.includes(chosen) ? chosen : DEFAULT_MODEL
+  return chosen && isCloudModel(chosen) && !isGoneModel(chosen) ? chosen : DEFAULT_MODEL
 }
 
 /**
@@ -583,7 +584,7 @@ function activeModel(): string {
  */
 function moveOffGone(): void {
   const chosen = settings.get('model')
-  if (!chosen || !GONE_MODELS.includes(chosen)) return
+  if (!chosen || !isGoneModel(chosen)) return
   settings.patch({ model: DEFAULT_MODEL })
   console.log(`[wumpy] moved off ${chosen}: it has been withdrawn, now ${DEFAULT_MODEL}`)
 }
@@ -747,6 +748,29 @@ function checkLocal(): Promise<void> {
     localChecking = null
   })
   return localChecking
+}
+
+/** Why Ollama is not ready, when Wumpy has tried to start it (main/ollama.ts). */
+let localWhy = ''
+/**
+ * Asks again, and when Ollama is installed but not running, starts it and
+ * waits up to fifteen seconds for it to answer: "after I rebooted, Wumpy says
+ * Ollama is not running, even when it's installed".
+ */
+async function wakeLocal(): Promise<void> {
+  await checkLocal()
+  if (localUp.has('ollama')) {
+    localWhy = ''
+    return
+  }
+  const tried = startOllama((line) => console.log(line))
+  localWhy = tried.why
+  if (!tried.started) return
+  for (let i = 0; i < 20 && !localUp.has('ollama'); i++) {
+    await new Promise((r) => setTimeout(r, 750))
+    await checkLocal()
+  }
+  if (localUp.has('ollama')) localWhy = ''
 }
 
 async function refreshModels(): Promise<void> {
@@ -3305,7 +3329,11 @@ ${command}`
     /* Asked again when something is down, so a daemon started a moment
        ago counts now. A refused connection on localhost is instant. */
     local: await (PROVIDER_IDS.some((id) => PROVIDERS[id].keyless && !localUp.has(id))
-      ? checkLocal()
+      ? checkLocal().then(() => {
+          /* Installed and not running: started, and the list fills in when
+             it answers (checkLocal tells the panel). */
+          if (!localUp.has('ollama')) void wakeLocal()
+        })
       : Promise.resolve()
     ).then(() => [...localUp]),
     localModels,
@@ -3637,7 +3665,9 @@ void app.whenReady().then(async () => {
     }
   })
   pools = new PoolStore()
-  cloud = new CloudClient(keys, pools, { up: (p) => localUp.has(p), refresh: checkLocal })
+  cloud = new CloudClient(keys, pools, { up: (p) => localUp.has(p), refresh: wakeLocal, why: () => localWhy })
+  /* On a local model after a reboot that did not start Ollama: start it now, not at the first question. */
+  if (providerFor(activeModel()) === 'ollama') void wakeLocal()
   usage = new UsageStore()
   /* The panel is told about every line, so a `/log` on screen keeps up
      with the hourly ranking rather than being a snapshot of the moment it

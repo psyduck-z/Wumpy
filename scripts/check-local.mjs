@@ -33,7 +33,7 @@ check('before the first status is reported', /await checkLocal\(\)\s+setInterval
 check('one look at a time', /localChecking \?\?= /.test(main), true)
 check('a change is passed on', /if \(changed && panel\) await refreshModels\(\)/.test(main), true)
 check('the key status carries it', /local: await \(/.test(main) && /local\?: ProviderName\[\]/.test(types), true)
-check('the client is given it', /new CloudClient\(keys, pools, \{ up: \(p\) => localUp\.has\(p\), refresh: checkLocal \}\)/.test(main), true)
+check('the client is given it, and a way to start it', /new CloudClient\(keys, pools, \{ up: \(p\) => localUp\.has\(p\), refresh: wakeLocal, why: \(\) => localWhy \}\)/.test(main), true)
 
 check('a keyless model is not ready when the daemon is down', /this\.local && !this\.local\.up\(provider\)\)[\s\S]{0,120}ok: false/.test(cloud), true)
 check('and says so in words', /is not running on this computer/.test(cloud), true)

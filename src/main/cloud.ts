@@ -282,7 +282,7 @@ export class CloudClient {
      * a way to ask it again. Optional, so a script can build a client
      * without a network; absent means "assume it is up", as it always was.
      */
-    private readonly local?: { up(p: ProviderId): boolean; refresh(): Promise<void> }
+    private readonly local?: { up(p: ProviderId): boolean; refresh(): Promise<void>; why?(p: ProviderId): string }
   ) {}
 
   /**
@@ -473,8 +473,9 @@ export class CloudClient {
         if (this.separate(provider)) rotation.rest(index, until, 'per-minute')
         else rotation.restAll(until, 'per-minute (account)')
         this.remember(provider, rotation)
-      } else if ([401, 403].includes(res.status)) {
-        /* Refused for good, as in chat(): the agent asks for another key. */
+      } else if ([401, 403].includes(res.status) && !PROVIDERS[provider].keyless) {
+        /* Refused for good, as in chat(): the agent asks for another key.
+           Not a keyless one: there is no key, so it was the model. */
         rotation.reject(index)
         this.remember(provider, rotation)
       }
@@ -594,8 +595,9 @@ export class CloudClient {
         return {
           ok: false,
           why:
+            this.local.why?.(provider) ||
             `${PROVIDERS[provider].label} is not running on this computer. ` +
-            'Start it, or pick another model with /model.',
+              'Start it, or pick another model with /model.',
           provider
         }
       }
@@ -631,6 +633,9 @@ export class CloudClient {
     let r = this.rotations.get(provider)
     if (!r) {
       r = new KeyRotation(count, this.ledger?.get(provider) ?? null)
+      /* A keyless provider is never refused: there is no key. A refusal
+         saved by the old 401 handling would keep Ollama off for good. */
+      if (PROVIDERS[provider].keyless) r.revive(0)
       this.rotations.set(provider, r)
     } else {
       // Picks up a key added or cleared since the last turn.
@@ -1465,6 +1470,21 @@ export class CloudClient {
        * reaches the user when there is nothing left to try, which is the
        * only time it is actually true.
        */
+      /*
+       * A keyless provider has no key to reject. Ollama answers 401 for a
+       * cloud model when the account has not paid for it, and taking that
+       * as "the key is bad" turned Ollama off for every model, local ones
+       * included, saved to disk and still off after a restart. It is that
+       * model refused: said so, and another model answers.
+       */
+      if ((res.status === 401 || res.status === 403) && PROVIDERS[provider].keyless) {
+        handlers.onError(
+          `${PROVIDERS[provider].label} refused ${model} (${res.status}). Its cloud models need a paid plan; ` +
+            'pick one that runs on this computer with /model.',
+          { kind: 'unusable', elsewhere: true }
+        )
+        return null
+      }
       if (res.status === 401 || res.status === 403) {
         /*
          * Out of the rotation until something disproves it, not until

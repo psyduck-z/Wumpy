@@ -11,7 +11,7 @@
  * Wumpy, turn off the background music too."
  *
  * The matching is checked against the real catalogue, with the words a
- * recogniser actually writes - "Jemma", "deep seek", "five point three" -
+ * recogniser actually writes - "nemo tron", "step fun", "five point three" -
  * and the rest is checked as wiring, since a microphone is not available to
  * a script.
  *
@@ -60,7 +60,7 @@ check('more than one of them, or this proves nothing', nemotrons.length > 1, tru
 check('"nemotron super" is the one', labels('nemotron super'), ['Nemotron 3.5 Super VL 120B'])
 check('"Nemotron Ultra" is the one', labels('Nemotron Ultra'), ['Nemotron 3 Ultra 550B'])
 check('"the nemotron 30B" is the two that are 30B', labels('the nemotron 30B').length, 2)
-check('misheard: "Jemma" is Gemma', labels('Jemma'), ['Gemma 4 31B (Ollama cloud)'])
+check('misheard: "stepfun" in one word is StepFun', labels('stepfun'), ['StepFun Step 5 600B'])
 check('split: "nemo tron ultra" is Nemotron Ultra', labels('nemo tron ultra'), ['Nemotron 3 Ultra 550B'])
 check('spelled out: "GLM five point three" is GLM 5.3 Flash', labels('GLM five point three'), ['GLM 5.3 Flash'])
 /* Two names where one is the start of the other - GLM 5.3 and its Flash
@@ -72,7 +72,7 @@ const pair = [
 check('named in full beats a longer name', P.matchSpoken('GLM 5.3', pair), ['big'])
 check('"GLM" alone is both', P.matchSpoken('GLM', pair).length, 2)
 check('"step fun" is StepFun', labels('step fun'), ['StepFun Step 5 600B'])
-check('a whole sentence around the name', labels('switch to the gemma model please'), ['Gemma 4 31B (Ollama cloud)'])
+check('a whole sentence around the name', labels('switch to the step fun model please'), ['StepFun Step 5 600B'])
 check('"the Nemotron one" is not a model number', labels('the Nemotron one'), nemotrons)
 check('a bare number is not a name', labels('four'), [])
 check('nothing like any of them is nothing', labels('qwen'), [])
@@ -230,7 +230,7 @@ for (const [said, want] of [
   ['Can you change to the fastest model?', '/model the fastest one'],
   ['Use the most intelligent model', '/model the smartest one'],
   ['switch to Nemotron Ultra', '/model nemotron ultra'],
-  ['Okay, can you switch over to Gemma?', '/model gemma'],
+  ['Okay, can you switch over to StepFun?', '/model stepfun'],
   ['change the model to step fun', '/model step fun'],
   ['switch to dark mode', null],
   ['go to the cloud', null],
