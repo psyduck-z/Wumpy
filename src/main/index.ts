@@ -53,7 +53,7 @@ import { capDiskCache, reclaimCache } from './disk'
 import { ChatStore } from './chats'
 import { InputHistory } from './history'
 import { CloudClient, requestsInLastMinute, setKeyGap, sinceLimited, whenLimited } from './cloud'
-import { KeyStore, NOT_SECURE, storesSecurely } from './keys'
+import { KeyStore, NOT_SECURE, keyHash, storesSecurely } from './keys'
 import { JournalStore } from './journal'
 import {
   diffSettings,
@@ -3632,6 +3632,24 @@ void app.whenReady().then(async () => {
       drop: (name) => (name.startsWith('@') ? false : skillStore.drop(name))
     },
     pictures: () => (settings.get('shareGallery') !== false ? theGallery : null),
+    /*
+     * The API keys: "allow devices to sync keys, because for some reason I
+     * lost 2 keys". Only where they are stored encrypted, so a key is never
+     * taken onto a device that would keep it in the clear.
+     */
+    keys: () =>
+      settings.get('shareKeys') !== false && keys.available()
+        ? {
+            set: () => keys.syncSet(),
+            take: (set) => {
+              keys.takeSync(set)
+              void refreshModels()
+            },
+            hash: keyHash,
+            valid: (provider, key) =>
+              isProviderId(provider) && !PROVIDERS[provider].keyless && looksLikeKey(provider, key).ok
+          }
+        : null,
     name: hostname() || 'another device',
     log: (line) => console.log(line),
     changed: () => {

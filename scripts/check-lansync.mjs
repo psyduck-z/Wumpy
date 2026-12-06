@@ -108,6 +108,22 @@ function pictureStore() {
   }
 }
 const galleries = {}
+/* API keys, as main/keys.ts keeps them, with the real merge (@shared/keysync). */
+const keyrings = {}
+const { createHash: keyDigest } = await import('node:crypto')
+function keyring(keys = {}) {
+  const r = { keys, marks: {} }
+  return {
+    r,
+    set: () => structuredClone(r),
+    take: (set) => {
+      r.keys = structuredClone(set.keys)
+      r.marks = structuredClone(set.marks)
+    },
+    hash: (k) => keyDigest('sha256').update(`wumpy key ${k}`).digest('hex'),
+    valid: (provider, key) => provider === 'nvidia' && key.startsWith('nvapi-')
+  }
+}
 function device(name, port, others, st) {
   const lan = new L.LanSync({
     dir: mkdtempSync(join(root, `${name}-`)),
@@ -122,7 +138,8 @@ function device(name, port, others, st) {
     quick: true,
     build: () => builds[name] ?? null,
     update: (from, want) => updates.push(`${name} asked by ${from}`) && wants.push(want?.commit ?? null),
-    pictures: () => galleries[name] ?? null
+    pictures: () => galleries[name] ?? null,
+    keys: () => keyrings[name] ?? null
   })
   return lan
 }
@@ -205,6 +222,38 @@ check('/sync now: up to date', now.map((r) => r.message), ['nothing new either w
   check('sharing the gallery off on one: no pictures move', [quiet[0].ok, off.kept.size], [true, 1])
   galleries.desk = undefined
   check('readFacts: no facts, no picture', L.readFacts(null), null)
+}
+
+/* API keys: "allow devices to sync keys, because I lost 2 keys". */
+{
+  const k1 = 'nvapi-' + 'a'.repeat(40)
+  const k2 = 'nvapi-' + 'b'.repeat(40)
+  const k3 = 'nvapi-' + 'c'.repeat(40)
+  keyrings.desk = keyring({ nvidia: [k1, k2, k3] })
+  keyrings.laptop = keyring({ nvidia: [k1] })
+  const first = await A.syncAll()
+  check('the keys one device lost come back from the other', keyrings.laptop.r.keys.nvidia, [k1, k2, k3])
+  check('and /sync now says how many, never which', first.map((r) => r.message), ['2 API keys sent'])
+  check('the message names no key', /nvapi-/.test(JSON.stringify(first)), false)
+  /* Taken out by hand on the laptop: a mark, as main/keys.ts writes one. */
+  keyrings.laptop.r.keys.nvidia = [k1, k3]
+  keyrings.laptop.r.marks[keyrings.laptop.hash(k2)] = { at: Date.now(), gone: true }
+  B.nudge()
+  check('a key dropped on one goes from the other', await until(() => !keyrings.desk.r.keys.nvidia.includes(k2)), true)
+  await A.syncAll()
+  check('and does not come back', [keyrings.desk.r.keys.nvidia, keyrings.laptop.r.keys.nvidia], [[k1, k3], [k1, k3]])
+  /* Junk from the other side is not taken. */
+  keyrings.laptop.r.keys.nvidia.push('not-a-key-at-all-but-long')
+  keyrings.laptop.r.keys.evil = ['nvapi-' + 'd'.repeat(40)]
+  await B.syncAll()
+  check('a key of the wrong shape or provider is not taken', [keyrings.desk.r.keys.nvidia, keyrings.desk.r.keys.evil], [[k1, k3], undefined])
+  /* Sharing off on one: nothing moves. */
+  const off = keyrings.laptop
+  keyrings.laptop = undefined
+  keyrings.desk.r.keys.nvidia.push(k2.replace('b', 'e'))
+  await A.syncAll()
+  check('sharing keys off on one: no keys move', off.r.keys.nvidia.length, 3)
+  keyrings.desk = undefined
 }
 
 /* Versions: each tells the other its build as they sync. */

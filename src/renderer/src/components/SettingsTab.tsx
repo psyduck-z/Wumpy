@@ -136,7 +136,7 @@ export function SettingsTab({
   if (isBehind(sync?.me.build, newest)) behind.unshift('this device')
   const unknown = (sync?.peers ?? []).filter((p) => !p.build).map((p) => p.name)
   const syncSub = [
-    `both ways, newest change winning: sends what changed here and gets what changed there - skills${settings.shareSettings ?? true ? ', settings' : ''}${settings.shareGallery ?? true ? ', pictures' : ''}${settings.shareVoice ? ' and your voice' : ''}, with every device above${sync?.github.on && sync.github.token ? ' and GitHub' : ''}`,
+    `both ways, newest change winning: sends what changed here and gets what changed there - skills${settings.shareSettings ?? true ? ', settings' : ''}${settings.shareGallery ?? true ? ', pictures' : ''}${settings.shareKeys ?? true ? ', API keys' : ''}${settings.shareVoice ? ' and your voice' : ''}, with every device above${sync?.github.on && sync.github.token ? ' and GitHub' : ''}`,
     behind.length
       ? `${behind.join(', ')} ${behind.length === 1 ? 'is' : 'are'} behind - Update brings ${behind.length === 1 ? 'it' : 'them'} to ${buildWords(newest)}`
       : sync?.peers.length && !unknown.length
@@ -383,6 +383,9 @@ export function SettingsTab({
         </Row>
         <Row what="Share my gallery" sub="every picture in Images is copied to your paired devices, so losing one loses none; deleting one deletes it on all. Wi-Fi only">
           <Toggle on={settings.shareGallery ?? true} label="Share my gallery with my devices" onChange={toggle('shareGallery')} />
+        </Row>
+        <Row what="Share my API keys" sub="a key on any paired device is on all of them; one you remove goes from all. Wi-Fi only, encrypted, never GitHub">
+          <Toggle on={settings.shareKeys ?? true} label="Share my API keys with my devices" onChange={toggle('shareKeys')} />
         </Row>
         {shown ? (
           <div className="pair-code" role="status">

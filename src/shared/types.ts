@@ -789,6 +789,13 @@ export interface WumpySettings {
    */
   shareGallery: boolean
   /**
+   * Share API keys with the devices paired over Wi-Fi, and take theirs:
+   * "allow devices to sync keys, because I lost 2 keys". A key either has,
+   * both have; one taken out by hand goes from all (@shared/keysync).
+   * Wi-Fi only, sealed, never GitHub; stored encrypted on each device.
+   */
+  shareKeys: boolean
+  /**
    * Share skills with the devices paired over Wi-Fi (`/sync pair`,
    * main/lansync.ts). On, and inert until one is paired; `/sync off` stops it.
    */

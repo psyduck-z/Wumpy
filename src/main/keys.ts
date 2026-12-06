@@ -1,10 +1,17 @@
 import { app, safeStorage } from 'electron'
-import { readFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeAtomic } from './atomic'
 import type { ProviderId } from '@shared/cloud'
 import { PROVIDER_IDS, maskKey } from '@shared/cloud'
 import { splitKeys } from '@shared/rotation'
+import { marksFor, type KeyMark, type KeySet } from '@shared/keysync'
+
+/** A key's name in key-marks.json and in sync: its hash, never the key. */
+export function keyHash(key: string): string {
+  return createHash('sha256').update(`wumpy key ${key}`).digest('hex')
+}
 
 /**
  * API keys, encrypted at rest and never handed back out.
@@ -54,6 +61,50 @@ export const NOT_SECURE =
 export class KeyStore {
   private readonly file = join(app.getPath('userData'), 'keys.bin')
   private cache: Partial<Record<ProviderId, string[]>> | null = null
+  /**
+   * Which keys were added and taken out by hand, and when, by hash: what
+   * key sync between devices needs to tell "dropped" from "never had"
+   * (@shared/keysync). Hashes only, so a plain file.
+   */
+  private readonly marksFile = join(app.getPath('userData'), 'key-marks.json')
+
+  private marks(): Record<string, KeyMark> {
+    try {
+      const parsed = JSON.parse(readFileSync(this.marksFile, 'utf8')) as Record<string, KeyMark>
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  private writeMarks(marks: Record<string, KeyMark>): void {
+    try {
+      writeFileSync(this.marksFile, JSON.stringify(marks))
+    } catch {
+      /* Sync then treats a dropped key as one never had here: it may come back. */
+    }
+  }
+
+  /** Records what a change by hand added and took out. */
+  private mark(before: Partial<Record<ProviderId, string[]>>): void {
+    const now = marksFor(before as Record<string, string[]>, (this.cache ?? {}) as Record<string, string[]>, keyHash, Date.now())
+    if (Object.keys(now).length) this.writeMarks({ ...this.marks(), ...now })
+  }
+
+  /** Every key and every mark, for a paired device. Main process only. */
+  syncSet(): KeySet {
+    return { keys: { ...this.load() } as Record<string, string[]>, marks: this.marks() }
+  }
+
+  /** What a sync agreed: the keys and the marks, as they are now on both. */
+  takeSync(set: KeySet): void {
+    this.load()
+    const next: Partial<Record<ProviderId, string[]>> = {}
+    for (const id of PROVIDER_IDS) if (set.keys[id]?.length) next[id] = [...set.keys[id]]
+    this.cache = next
+    this.persist()
+    this.writeMarks(set.marks)
+  }
 
   /**
    * Whether encryption is actually available.
@@ -167,16 +218,17 @@ export class KeyStore {
    * likeliest way to end up with four.
    */
   set(provider: ProviderId, key: string): void {
-    this.load()
+    const before = { ...this.load() }
     const list = KeyStore.split(key)
     this.cache = { ...this.cache, [provider]: list }
     if (!list.length) delete this.cache[provider]
     this.persist()
+    this.mark(before)
   }
 
   /** Adds one or more without disturbing what is already there. */
   add(provider: ProviderId, key: string): number {
-    this.load()
+    const before = { ...this.load() }
     const existing = this.secrets(provider)
     // A key pasted twice is one key with two chances to be rate limited at
     // the same moment, which is worse than useless.
@@ -186,6 +238,7 @@ export class KeyStore {
     }
     this.cache = { ...this.cache, [provider]: merged }
     this.persist()
+    this.mark(before)
     return merged.length
   }
 
@@ -195,11 +248,12 @@ export class KeyStore {
   }
 
   clear(provider: ProviderId): void {
-    this.load()
+    const before = { ...this.load() }
     const next = { ...this.cache }
     delete next[provider]
     this.cache = next
     this.persist()
+    this.mark(before)
   }
 
   /**
@@ -221,10 +275,11 @@ export class KeyStore {
       .filter((n) => Number.isInteger(n) && n >= 1 && n <= list.length)
       .sort((a, b) => b - a)
     for (const n of wanted) list.splice(n - 1, 1)
-    this.load()
+    const before = { ...this.load() }
     this.cache = { ...this.cache, [provider]: list }
     if (!list.length) delete this.cache[provider]
     this.persist()
+    this.mark(before)
     return { removed: wanted.sort((a, b) => a - b), total: list.length }
   }
 

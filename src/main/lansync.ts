@@ -57,6 +57,7 @@ import { writeAtomic } from './atomic'
 import { parseSkill } from '@shared/skills'
 import { NOTHING_NEW, plan, summary } from '@shared/skillsync'
 import { newestBuild, readBuild, type Build } from '@shared/build'
+import { keysFingerprint, mergeKeySets, readKeySet, type KeySet } from '@shared/keysync'
 
 /**
  * Whether what came over the wire may be handed to the store at all.
@@ -300,6 +301,26 @@ function dial(address: string, port: number, ms = 4000): Promise<Socket | null> 
 }
 
 /** The sync's line, and what pictures moved: "received /a; 2 pictures received, 1 sent". */
+/** The API keys a sync brought, said after the rest: never which ones. */
+function withKeys(line: string, got: number, sent = 0): string {
+  if (!got && !sent) return line
+  const n = (k: number): string => `${k} API ${k === 1 ? 'key' : 'keys'}`
+  const what = [got ? `${n(got)} received` : '', sent ? `${got ? sent : n(sent)} sent` : ''].filter(Boolean).join(', ')
+  return line === NOTHING_NEW ? what : `${line}; ${what}`
+}
+
+/**
+ * The API keys, while this device shares them (@shared/keysync): both ways,
+ * over the sealed connection only, between devices that proved the pairing.
+ */
+export interface LanKeys {
+  set(): KeySet
+  take(set: KeySet): void
+  hash(key: string): string
+  /** A key of the right shape for a provider here that takes keys. */
+  valid(provider: string, key: string): boolean
+}
+
 function withPictures(line: string, moved: { got: number; sent: number } | null): string {
   if (!moved || (!moved.got && !moved.sent)) return line
   const n = (k: number): string => `${k} ${k === 1 ? 'picture' : 'pictures'}`
@@ -461,6 +482,8 @@ export interface LanOptions {
   update?: (from: string, want: Build | null) => void
   /** The gallery, while sharing it is on; null when it is off. */
   pictures?: () => LanPictures | null
+  /** The API keys, while sharing them is on; null when it is off. */
+  keys?: () => LanKeys | null
 }
 
 export interface LanResult {
@@ -866,10 +889,13 @@ export class LanSync {
     /* The gallery too, while it is shared: a picture kept or deleted is a reason to come. */
     const pics = this.o.pictures?.()?.syncList()
     const gallery = pics ? `${pics.ids.sort().join(',')}/${pics.gone.length}:${pics.gone.slice(-4).join(',')}` : ''
+    /* The keys too: one added or dropped by hand is a reason to come. Hashes of hashes. */
+    const k = this.o.keys?.()
+    const keys = k ? keysFingerprint(k.set(), k.hash) : ''
     const line = `${Object.keys(view)
       .sort()
       .map((n) => `${n}:${view[n].hash}`)
-      .join(',')}|${net}|${gallery}`
+      .join(',')}|${net}|${gallery}${keys ? `|${keys}` : ''}`
     const rev = createHash('sha256').update(line).digest('hex').slice(0, 16)
     this.revCache = { at: now, rev }
     return rev
@@ -1267,6 +1293,24 @@ export class LanSync {
       const pics = ready.pics === 1 ? (this.o.pictures?.() ?? null) : null
       const moved = pics ? await this.swapPictures(wire, pics) : null
       if (pics && !moved) return fail('stopped answering')
+      /* The keys, with a Wumpy that knows the word and while both share them. */
+      const k = ready.keys === 1 ? (this.o.keys?.() ?? null) : null
+      let keysIn = 0
+      let keysOut = 0
+      if (k) {
+        const mine = k.set()
+        const back = await wire.ask({ t: 'keys', set: mine })
+        if (back?.t !== 'keys') return fail('stopped answering')
+        const theirs = readKeySet(back.set)
+        /* How many it took from this one, as it counted them. */
+        keysOut = Math.max(0, Math.min(999, Math.floor(Number(back.got) || 0)))
+        const merged = mergeKeySets(mine, theirs, k.hash, k.valid)
+        if (merged.added || merged.removed || JSON.stringify(merged.set.marks) !== JSON.stringify(k.set().marks)) k.take(merged.set)
+        keysIn = merged.added
+        if (merged.added || merged.removed) {
+          this.o.log(`[skills] wifi sync with ${this.nameOf(peer.id, peer.name)}: keys ${merged.added} in, ${merged.removed} removed (dropped there)`)
+        }
+      }
       this.revCache = null
       const mine = this.rev()
       const done = await wire.ask({ t: 'done', base, rev: mine })
@@ -1278,7 +1322,7 @@ export class LanSync {
       peer.port = port
       this.save()
       if (changed) this.o.changed()
-      const line = withPictures(summary(steps).line, moved)
+      const line = withKeys(withPictures(summary(steps).line, moved), keysIn, keysOut)
       this.o.log(`[skills] wifi sync with ${this.nameOf(peer.id, peer.name)}: ${line}${askUpdate ? '; asked it to update' : ''}`)
       return {
         ok: true,
@@ -1390,6 +1434,8 @@ export class LanSync {
     let updateFor: string | null = null
     let updateWant: Build | null = null
     const pics = this.o.pictures?.() ?? null
+    const keys = this.o.keys?.() ?? null
+    let keysIn = 0
     /* The picture being sent in pieces, read once; and the one coming in. */
     let sending = null as { id: string; facts: PictureFacts; bytes: Buffer } | null
     let coming = null as { id: string; facts: PictureFacts; size: number; parts: Buffer[]; got: number } | null
@@ -1397,7 +1443,8 @@ export class LanSync {
     try {
       /* ver: 1 - this one knows `build` and `update`. pics: 1 - and pictures.
          (Not ver: 2: a Wumpy that knows only 1 checks for exactly 1.) */
-      wire.send({ t: 'ready', mesh: 1, ver: 1, ...(pics ? { pics: 1 } : {}) })
+      /* keys: 1 - and API keys, while this one shares them. */
+      wire.send({ t: 'ready', mesh: 1, ver: 1, ...(pics ? { pics: 1 } : {}), ...(keys ? { keys: 1 } : {}) })
       for (;;) {
         const m = await wire.next()
         if (!m) return
@@ -1438,6 +1485,13 @@ export class LanSync {
           const ok = this.o.store.drop(name)
           changed ||= ok
           wire.send({ t: 'ok', ok })
+        } else if (m.t === 'keys' && keys) {
+          /* Both merged here, kept, and the result sent back for it to keep too. */
+          const mine = keys.set()
+          const merged = mergeKeySets(mine, readKeySet(m.set), keys.hash, keys.valid)
+          if (merged.added || merged.removed || JSON.stringify(merged.set.marks) !== JSON.stringify(mine.marks)) keys.take(merged.set)
+          keysIn = merged.added
+          wire.send({ t: 'keys', set: merged.set, got: merged.added })
         } else if (m.t === 'pics' && pics) {
           /* What it has and has deleted: its deletions first, then what is here now. */
           pics.forget(strings(m.gone))
@@ -1491,7 +1545,7 @@ export class LanSync {
           peer.synced = Date.now()
           this.save()
           wire.send({ t: 'done', rev: mine })
-          this.o.log(`[skills] wifi sync from ${this.nameOf(peer.id, peer.name)}${changed ? ': skills changed' : ''}${picsIn ? `; ${picsIn} ${picsIn === 1 ? 'picture' : 'pictures'} came` : ''}`)
+          this.o.log(`[skills] wifi sync from ${this.nameOf(peer.id, peer.name)}${changed ? ': skills changed' : ''}${picsIn ? `; ${picsIn} ${picsIn === 1 ? 'picture' : 'pictures'} came` : ''}${keysIn ? `; ${keysIn} API ${keysIn === 1 ? 'key' : 'keys'} came` : ''}`)
           return
         } else return
       }
