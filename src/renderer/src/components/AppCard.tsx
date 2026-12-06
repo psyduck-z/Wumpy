@@ -20,9 +20,11 @@ import { KindMark } from './KindMark'
  * The command runs as if typed - except that a delete runs as already
  * confirmed, because this card WAS the confirmation.
  *
- * On accept-all only the harmless ones go by themselves (see
- * readAppProposal). Deleting a chat or quitting always asks: accept-all is
- * consent to the model working, not to it tidying away the conversation.
+ * On accept-all every one goes by itself, deleting a chat included: "make
+ * allow all literally allow everything". It used to be the harmless ones
+ * only, which left accept-all asking. What the model may never run at all
+ * (/key, /sync, /approve, /open - see readAppProposal) is refused, not asked,
+ * in every mode.
  */
 export function AppCard({
   body,
@@ -47,7 +49,7 @@ export function AppCard({
     onRun(proposal.line)
   }
 
-  const itself = complete && mode === 'all' && !!proposal && !proposal.refused && proposal.harmless
+  const itself = complete && mode === 'all' && !!proposal && !proposal.refused
   const started = useRef(false)
   useEffect(() => {
     if (!itself || state !== 'idle' || started.current) return

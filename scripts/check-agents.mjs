@@ -119,8 +119,8 @@ const linux = A.agentPrompt({ platform: 'linux', mode: 'auto', search: true, cwd
 check('an agent is told it works alone and must report', /cannot ask\s+the user or Wumpy anything/.test(linux) && /REPORT:/.test(linux), true)
 check('and what runs under the mode it is in', /Only commands that read run/.test(linux), true)
 check('manual mode: nothing runs, it works from the brief', /every command comes back NOT RUN/.test(A.agentPrompt({ platform: 'win32', mode: 'manual', search: true, cwd: 'C:', now: '', steps: 10 })), true)
-check('even on accept-all, an agent only reads', /Only commands that read run/.test(A.agentPrompt({ platform: 'win32', mode: 'all', search: false, cwd: 'C:', now: '', steps: 10 })), true)
-check('and main refuses it anything else, in every mode', /if \(!verdict\.auto \|\| !verdict\.readOnly\)/.test(read('src/main/index.ts')), true)
+check('on accept-all, an agent is told changes run', /accept-all, so commands run, changes included/.test(A.agentPrompt({ platform: 'win32', mode: 'all', search: false, cwd: 'C:', now: '', steps: 10 })), true)
+check('and main runs them only on accept-all', /if \(!verdict\.auto \|\| \(!verdict\.readOnly && !acceptAll\)\)/.test(read('src/main/index.ts')), true)
 check('a bare fence with the tag on the next line is a command', A.stepOf(`${BT}\nwumpy-run\n# disk\ndf -h /\n${BT}`, 'linux'), { kind: 'run', command: 'df -h /', why: 'disk', shell: 'bash' })
 check('the verify rule travels with it', /plugged in is not charging/.test(linux), true)
 check('no placeholder in a deliverable', /never a placeholder/.test(linux), true)
@@ -660,7 +660,7 @@ check('a finished command keeps "done" when its card is rebuilt', /rememberOutco
 /* ------------------------------------------------------------ wiring */
 
 const main = read('src/main/index.ts')
-check('agents run only reads judge() would run without a click', /const verdict = judge\(command, shell\)[\s\S]{0,1000}if \(!verdict\.auto \|\| !verdict\.readOnly\)/.test(main), true)
+check('agents run only what judge() would run without a click', /const verdict = judge\(command, shell\)[\s\S]{0,1400}if \(!verdict\.auto \|\| \(!verdict\.readOnly && !acceptAll\)\)/.test(main), true)
 check('and with one key there are none', /Background agents need at least two keys/.test(main), true)
 check('the ranker stands aside while agents work, and while a key is tested', (main.match(/busy: turnStartedAt !== null \|\| \(agents\?\.active\(\) \?\? 0\) > 0 \|\| \(limitTester\?\.busy \?\? false\),/g) ?? []).length, 2)
 check('agents never read secrets, in any mode', [

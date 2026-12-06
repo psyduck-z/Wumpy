@@ -204,9 +204,11 @@ export function linkOpensItself(
   mode: LinkApproval
 ): boolean {
   if (!check.ok) return false
+  /* Accept-all opens everything, this computer's own pages included: "make
+     allow all literally allow everything". */
+  if (mode === 'all') return true
   // A dev server or a router admin page is what an injected link would aim at.
   if (check.local) return false
-  if (mode === 'all') return true
   if (mode === 'auto') return source === 'search'
   return false
 }

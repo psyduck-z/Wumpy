@@ -1152,6 +1152,25 @@ export function siblingModel(model: string, spent: ReadonlySet<string>): string 
   return order.find((m) => m !== model && !spent.has(m) && shipped.has(m)) ?? null
 }
 
+/**
+ * The model names in a daemon's OpenAI-style /models answer, kept only when
+ * they would route back to it - so a name Wumpy would send somewhere else is
+ * never offered as if it ran here. Sorted, so the list does not reshuffle.
+ */
+export function readLocalModels(body: unknown, provider: ProviderId): string[] {
+  const data = (body as { data?: unknown } | null)?.data
+  if (!Array.isArray(data)) return []
+  const ids = data
+    .map((m) => (m as { id?: unknown })?.id)
+    .filter((id): id is string => typeof id === 'string' && providerFor(id) === provider)
+  return [...new Set(ids)].sort()
+}
+
+/** Whether an Ollama name runs on Ollama's servers rather than this computer. */
+export function runsInOllamaCloud(name: string): boolean {
+  return /(?:-cloud|:cloud)$/.test(name)
+}
+
 export function isCloudModel(model: string): boolean {
   return providerFor(model) !== null
 }

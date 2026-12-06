@@ -187,7 +187,8 @@ check('auto: a search opens itself', L.linkOpensItself(site, 'search', 'auto'), 
 check('auto: a model link waits for a click', L.linkOpensItself(site, 'model', 'auto'), false)
 check('accept-all: a model link opens', L.linkOpensItself(site, 'model', 'all'), true)
 
-check('a local address never opens itself', L.linkOpensItself(local, 'search', 'all'), false)
+check('on auto a local address never opens itself', L.linkOpensItself(local, 'search', 'auto'), false)
+check('accept-all opens even a local one: allow all is all', L.linkOpensItself(local, 'model', 'all'), true)
 check('and a refused link certainly does not', L.linkOpensItself(bad, 'search', 'all'), false)
 
 /* ------------------------------------------------- reading the model's block */

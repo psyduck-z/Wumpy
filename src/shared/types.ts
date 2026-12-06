@@ -1355,6 +1355,12 @@ export interface KeyStatus {
    * when it is here, not merely because it needs no key.
    */
   local?: ProviderName[]
+  /**
+   * The models those daemons have, by name - what `ollama list` shows,
+   * local and cloud. Listed in /model beside the catalogue: "will Wumpy
+   * allow local or Ollama models? just why not".
+   */
+  localModels?: string[]
   /** False when the OS cannot encrypt, in which case Wumpy stores nothing. */
   canStore: boolean
   /**

@@ -60,6 +60,7 @@ import {
   freshNote,
   modelTag,
   providerFor,
+  runsInOllamaCloud,
   seesMedia,
   type CloudModel
 } from '@shared/cloud'
@@ -1397,7 +1398,11 @@ function namedControls(shot: Attachment): string[] {
    * the loop, cards stop running themselves and wait.
    */
   const [autoRuns, setAutoRuns] = useState(0)
-  const autoAllowed = autoRuns < AUTO_RUN_LIMIT
+  const acceptAll = settings?.approvalMode === 'all'
+  const autoAllowed = acceptAll || autoRuns < AUTO_RUN_LIMIT
+  /* Read when a card claims a run, which happens in an effect. */
+  const acceptAllRef = useRef(acceptAll)
+  acceptAllRef.current = acceptAll
 
   /**
    * The unattended-run budget, kept in refs rather than in state.
@@ -1425,7 +1430,8 @@ function namedControls(shot: Attachment): string[] {
     const ok = autoRunEligible({
       command,
       ranCommands: ranCommandsRef.current,
-      autoRuns: autoRunsRef.current
+      autoRuns: autoRunsRef.current,
+      unlimited: acceptAllRef.current
     })
     if (!ok) return false
     if (messageId) ranByMessage.current.add(messageId)
@@ -4560,6 +4566,25 @@ function namedControls(shot: Attachment): string[] {
           }
         })
 
+      /*
+       * What the user's own Ollama has, below the catalogue: "will Wumpy
+       * allow local or Ollama models? just why not". They always routed -
+       * any `name:tag` is Ollama's - but nothing listed them, so one had to
+       * be typed by its exact name. Not ranked: nobody has measured them
+       * here, and a rank would claim they had.
+       */
+      const localItems = (keyStatus?.localModels ?? [])
+        .filter((id) => !CLOUD_MODELS.some((m) => m.id === id))
+        .map((id) => ({
+          id,
+          title: id,
+          meta:
+            `${PROVIDERS.ollama.label}  ·  ` +
+            (runsInOllamaCloud(id) ? 'on your Ollama account' : 'runs on this computer') +
+            '  ·  not measured here',
+          active: id === current
+        }))
+
       return {
         heading: 'Model',
         placeholder: 'Filter models…',
@@ -4616,7 +4641,7 @@ function namedControls(shot: Attachment): string[] {
           )
           close()
         },
-        items: cloudItems
+        items: [...cloudItems, ...localItems]
       }
     }
 
@@ -5089,7 +5114,7 @@ function Empty({
 const APPROVAL_NOTE: Record<ApprovalMode, string> = {
   manual: '**Manual** — every command waits for you.',
   auto: '**Auto** — commands that only read run themselves; anything that changes something still asks.',
-  all: '**Accept all** — commands run without asking. Destructive ones still raise a system dialog.'
+  all: '**Accept all** — everything runs without asking, destructive commands, app actions and background agents included.'
 }
 
 /** Relative time for picker rows. */

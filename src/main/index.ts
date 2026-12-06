@@ -137,6 +137,7 @@ import {
   PROVIDERS,
   eyeReady,
   isCloudModel,
+  readLocalModels,
   isProviderId,
   looksLikeKey,
   PROVIDER_IDS,
@@ -654,21 +655,37 @@ function backgroundModel(): string | null {
  * rather than trusting a stale "no" (CloudClient.freshLocal).
  */
 const localUp = new Set<ProviderId>()
+/**
+ * What those daemons have: the same /models answer, read instead of only
+ * checked, so /model can list what is installed and not only the one Gemma
+ * in the catalogue. Any `name:tag` already routed to Ollama; nothing listed
+ * it, so a model on this laptop had to be typed by its exact name.
+ */
+let localModels: string[] = []
 let localChecking: Promise<void> | null = null
 
 function checkLocal(): Promise<void> {
   localChecking ??= (async () => {
     let changed = false
+    const found: string[] = []
     for (const id of PROVIDER_IDS) {
       if (!PROVIDERS[id].keyless) continue
       const up = await fetch(`${PROVIDERS[id].base}/models`, { signal: AbortSignal.timeout(1500) })
-        .then((r) => r.ok)
+        .then(async (r) => {
+          if (!r.ok) return false
+          found.push(...readLocalModels(await r.json().catch(() => null), id))
+          return true
+        })
         .catch(() => false)
       if (up === localUp.has(id)) continue
       changed = true
       if (up) localUp.add(id)
       else localUp.delete(id)
       console.log(`[wumpy] ${PROVIDERS[id].label} ${up ? 'is answering' : 'stopped answering'} on this machine`)
+    }
+    if (found.join('\n') !== localModels.join('\n')) {
+      localModels = found
+      changed = true
     }
     if (changed && panel) await refreshModels()
   })().finally(() => {
@@ -2827,10 +2844,13 @@ function registerIpc(): void {
       if (!settings.get('shellEnabled') || !verdict.allowed) {
         return { ran: false, ok: false, output: 'NOT RUN: running commands is turned off.' }
       }
-      /* Reads only, in every mode - accept-all included. An agent works out
-         of sight, so a change goes back to the chat as a command, and runs
-         there the way the user has said changes run. */
-      if (!verdict.auto || !verdict.readOnly) {
+      /* Reads only, except on accept-all. An agent works out of sight, so
+         on manual and auto a change goes back to the chat as a command and
+         runs there the way the user has said changes run. On accept-all it
+         runs here: "make allow all literally allow everything" - handing it
+         back only made the chat run it a turn later, or wait. */
+      const acceptAll = settings.get('approvalMode') === 'all'
+      if (!verdict.auto || (!verdict.readOnly && !acceptAll)) {
         const mode = settings.get('approvalMode')
         return {
           ran: false,
@@ -3233,6 +3253,7 @@ ${command}`
       ? checkLocal()
       : Promise.resolve()
     ).then(() => [...localUp]),
+    localModels,
     canStore: storesSecurely(),
     counts: Object.fromEntries(PROVIDER_IDS.map((id) => [id, keys.count(id)]))
   }))

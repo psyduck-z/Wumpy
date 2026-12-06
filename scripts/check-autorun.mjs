@@ -55,7 +55,11 @@ const CASES = [
   ],
   ['at the cap', { command: 'git status', ranCommands: [], autoRuns: AUTO_RUN_LIMIT }, false],
   ['past the cap', { command: 'git log', ranCommands: [], autoRuns: AUTO_RUN_LIMIT + 4 }, false],
-  ['empty command', { command: '   ', ranCommands: [], autoRuns: 0 }, false]
+  ['empty command', { command: '   ', ranCommands: [], autoRuns: 0 }, false],
+  // Accept-all has no cap ("make allow all literally allow everything")...
+  ['accept-all, past the cap', { command: 'git log', ranCommands: [], autoRuns: AUTO_RUN_LIMIT + 40, unlimited: true }, true],
+  // ...but the same command again is still the model stuck.
+  ['accept-all, a repeat', { command: 'git log', ranCommands: ['git log'], autoRuns: 1, unlimited: true }, false]
 ]
 
 let failed = 0

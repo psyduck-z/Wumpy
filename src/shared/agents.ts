@@ -316,7 +316,9 @@ export function agentPrompt(world: AgentWorld): string {
   const runs =
     world.mode === 'manual'
       ? 'Under their settings nothing runs without them clicking, so every command comes back NOT RUN: work from the brief.'
-      : 'Only commands that read run; one that would change anything comes back NOT RUN.'
+      : world.mode === 'all'
+        ? 'They have turned on accept-all, so commands run, changes included. Change only what the task needs.'
+        : 'Only commands that read run; one that would change anything comes back NOT RUN.'
   const search = !world.search
     ? 'Web search is off.'
     : world.mode === 'manual'

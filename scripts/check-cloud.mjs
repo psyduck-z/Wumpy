@@ -1442,5 +1442,20 @@ check('and the badge knows which order it is a place in', /ordering\?: Ordering/
  * zero. A test that cannot fail the suite is worse than no test, because it
  * is counted among the ones that can.
  */
+/* --------------------------------------------- the user's own Ollama models */
+{
+  const { readFileSync } = await import('node:fs')
+  const tags = { data: [{ id: 'qwen3:8b' }, { id: 'llama3.2:latest' }, { id: 'minimax-m3.1-flash:cloud' }, { id: 'qwen3:8b' }, { id: 'nvidia/x' }, { id: 7 }] }
+  check('installed Ollama models are read from /models, sorted, once each', C.readLocalModels(tags, 'ollama'), ['llama3.2:latest', 'minimax-m3.1-flash:cloud', 'qwen3:8b'])
+  check('a name that routes elsewhere is not offered as local', C.readLocalModels({ data: [{ id: 'nvidia/x' }] }, 'ollama'), [])
+  check('a body that is not a list is nothing', C.readLocalModels(null, 'ollama'), [])
+  check('one of them picked routes to Ollama', C.providerFor('llama3.2:latest'), 'ollama')
+  check('cloud names are told apart from this computer', [C.runsInOllamaCloud('gemma4:31b-cloud'), C.runsInOllamaCloud('minimax-m3.1-flash:cloud'), C.runsInOllamaCloud('qwen3:8b')], [true, true, false])
+  const main = readFileSync('src/main/index.ts', 'utf8')
+  const app = readFileSync('src/renderer/src/App.tsx', 'utf8')
+  check('main keeps what the daemon lists and hands it to the panel', /readLocalModels\(await r\.json\(\)/.test(main) && /localModels,\n\s+canStore/.test(main), true)
+  check('and /model lists them below the catalogue', /items: \[\.\.\.cloudItems, \.\.\.localItems\]/.test(app), true)
+}
+
 console.log(failures ? `\n${failures} cloud checks FAILED` : '\nall cloud checks')
 process.exitCode = failures ? 1 : 0

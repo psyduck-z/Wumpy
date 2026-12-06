@@ -26,10 +26,16 @@ export interface AutoRunState {
   ranCommands: string[]
   /** How many have run unattended since the user last typed. */
   autoRuns: number
+  /**
+   * Accept-all: no count. "Make allow all literally allow everything" - six
+   * in a row and then a wait was the mode asking after all. The repeat check
+   * stays: the same command again is the model stuck, not working.
+   */
+  unlimited?: boolean
 }
 
-export function autoRunEligible({ command, ranCommands, autoRuns }: AutoRunState): boolean {
-  if (autoRuns >= AUTO_RUN_LIMIT) return false
+export function autoRunEligible({ command, ranCommands, autoRuns, unlimited }: AutoRunState): boolean {
+  if (!unlimited && autoRuns >= AUTO_RUN_LIMIT) return false
   // Whitespace is not the difference between two commands.
   const normalised = command.trim()
   if (!normalised) return false
