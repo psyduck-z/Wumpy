@@ -101,14 +101,17 @@ const two = turn('Greetings', [{ role: 'user', content: 'hi' }, { role: 'assista
 check('so a changed fact leaves the instructions and every earlier turn as they were', JSON.stringify(one.slice(0, -1)) === JSON.stringify(two.slice(0, -1)), true)
 check('the first system message stays where it is', one[0], sys0)
 check('a picture in the newest message keeps its picture', N.toNative({ model: 'm', messages: [sys0, { role: 'user', content: 'hi' }, { role: 'system', content: 'Facts' }, { role: 'user', content: [{ type: 'text', text: 'what?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] }] }, 4_096).messages.at(-1), { role: 'user', content: '(From Wumpy, not written by them:)\nFacts\n\n(Their message:)\n\nwhat?', images: ['QUJD'] })
+check('"preload the model": picked again, or Wumpy brought up, loads it if Ollama let it go', /if \(switched && providerFor\(next\.model\) === 'ollama'\) void warmLocal\(true\)/.test(main) && /panel\.onShown = \(\) => void warmLocal\(true\)/.test(main) && /if \(check && warmedFor === model[\s\S]{0,200}isLoaded\(model\)\.then[\s\S]{0,120}loaded !== false/.test(main), true)
+check('but not every 30 seconds, which would hold it in memory for good', /checkLocal\(\)\.then\(\(\) => warmLocal\(\)\)/.test(main), true)
+check('every way the panel is brought up says so', (readFileSync('src/main/panel.ts', 'utf8').match(/send\(IPC\.panelShown\)\n\s+this\.onShown\?\.\(\)/g) ?? []).length, 3)
 check('kept loaded for half an hour, not five minutes', N.toNative({ model: 'm', messages: [] }, 16_384).keep_alive, '30m')
 check('a local model gets the short form of the instructions', /lean: settings\.get\('leanPrompt'\) \|\| process\.env\.WUMPY_LEAN === '1' \|\| providerFor\(activeModel\(\)\) === 'ollama'/.test(main), true)
 check('titles and summaries go elsewhere, not into what Ollama has read', /function backgroundModel[\s\S]{0,700}providerFor\(model\) === 'ollama'\) return cloud\?\.ready\(DEFAULT_MODEL\)\.ok \? DEFAULT_MODEL : null/.test(main), true)
-check('the instructions are read in ahead of the first message', /function warmLocal\(\)[\s\S]{0,1200}max_tokens: 1/.test(main) && /checkLocal\(\)\.then\(\(\) => warmLocal\(\)\)/.test(main), true)
+check('the instructions are read in ahead of the first message', /function warmLocal\(check = false\)[\s\S]{0,2000}max_tokens: 1/.test(main) && /checkLocal\(\)\.then\(\(\) => warmLocal\(\)\)/.test(main), true)
 
 check('a message sent while the warm-up reads waits for it, then uses what it read', /if \(model && providerFor\(model\) === 'ollama'\) await localTurnReady\(model\)/.test(main) && /async function localTurnReady[\s\S]{0,300}await warming\.done/.test(main), true)
 check('a failed warm-up is not tried again for ten minutes, and says why in the log', /WARM_AGAIN_MS = 10 \* 60_000/.test(main) && /could not read Wumpy's instructions into \$\{model\} ahead of time \(\$\{s\}s\): \$\{why\}/.test(main), true)
-check('picking a local model starts the warm-up at once', /switched && providerFor\(next\.model\) === 'ollama'\) void warmLocal\(\)/.test(main), true)
+check('picking a local model starts the warm-up at once', /switched && providerFor\(next\.model\) === 'ollama'\) void warmLocal\(true\)/.test(main), true)
 
 /* ------------------------------- "in Wumpy it just takes forever" */
 check('Ollama\'s own timings, as a log line', N.timingLine('{"done":true,"load_duration":41200000000,"prompt_eval_count":857,"prompt_eval_duration":10700000000,"eval_count":18,"eval_duration":1820000000,"total_duration":53900000000}'), 'loaded in 41.2s, read 857 tokens in 10.7s (80.1/s), wrote 18 at 9.9/s, 53.9s in all')

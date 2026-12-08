@@ -36,6 +36,21 @@ async function loadedNow(): Promise<Loaded[]> {
 }
 
 /**
+ * Whether this model is in Ollama's memory right now; null when Ollama does
+ * not answer. A bare name is Ollama's `:latest`.
+ */
+export async function isLoaded(model: string): Promise<boolean | null> {
+  try {
+    const r = await fetch(`${ollamaRoot()}/api/ps`, { signal: AbortSignal.timeout(3_000) })
+    if (!r.ok) return null
+    const body = (await r.json()) as { models?: Array<{ name?: string; model?: string }> }
+    return (body.models ?? []).some((m) => [m.name, m.model].some((n) => n === model || n === `${model}:latest`))
+  } catch {
+    return null
+  }
+}
+
+/**
  * Takes out of memory the other models Wumpy loaded, before loading this one.
  * Ollama keeps a model half an hour after Wumpy's last use (toNative's
  * keep_alive); a 23 GB Qwen 3.6 still held while a 37 GB Qwen 4 loads is

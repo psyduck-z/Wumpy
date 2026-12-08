@@ -172,7 +172,7 @@ import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { findOllama, startOllama } from './ollama'
-import { chatFetch } from './ollamachat'
+import { chatFetch, isLoaded } from './ollamachat'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -803,8 +803,20 @@ let warming: { model: string; done: Promise<void> } | null = null
 /** When a warm-up last failed, per model: not tried again for ten minutes, so a failing one never ties Ollama up. */
 const warmFailed = new Map<string, number>()
 const WARM_AGAIN_MS = 10 * 60_000
-function warmLocal(): Promise<void> {
+function warmLocal(check = false): Promise<void> {
   const model = activeModel()
+  /* Read in once already - but is it still loaded? Ollama lets a model go
+     after half an hour unused, or when another takes its place, and the
+     message after that would load all of it again. Asked only when a message
+     is likely (picked, Wumpy brought up), not every 30 seconds: that would
+     keep the model in memory for as long as Wumpy runs. */
+  if (check && warmedFor === model && !warming && turnStartedAt === null && providerFor(model) === 'ollama' && localUp.has('ollama'))
+    return isLoaded(model).then((loaded) => {
+      if (loaded !== false || warmedFor !== model || warming) return
+      console.log(`[wumpy] ${model} is no longer loaded in Ollama: loading it again ahead of the next message`)
+      warmedFor = ''
+      return warmLocal()
+    })
   if (providerFor(model) !== 'ollama' || !localUp.has('ollama') || warmedFor === model || turnStartedAt !== null) return Promise.resolve()
   if (warming) return warming.done
   if (Date.now() - (warmFailed.get(model) ?? 0) < WARM_AGAIN_MS) return Promise.resolve()
@@ -1416,11 +1428,12 @@ function registerIpc(): void {
   let known = settings.all()
   settings.onChange((next) => {
     for (const change of diffSettings(known, next)) journal.add(change.kind, change.what)
-    /* A model on this computer just picked: start reading Wumpy's
-       instructions into it now, not at the next 30-second look. */
+    /* A model on this computer just picked: start loading it and reading
+       Wumpy's instructions into it now, not at the first message - and again
+       when picked a second time after Ollama let it go. */
     const switched = next.model !== known.model
     known = next
-    if (switched && providerFor(next.model) === 'ollama') void warmLocal()
+    if (switched && providerFor(next.model) === 'ollama') void warmLocal(true)
   })
 
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<WumpySettings>) => {
@@ -3872,6 +3885,10 @@ void app.whenReady().then(async () => {
     journal.add('limit', `${PROVIDERS[provider].label}: ${note || 'refused for quota'}`)
   )
   panel = new Panel(settings)
+  /* "Preload the model": Wumpy brought up is a message coming, so a local
+     model Ollama let go (half an hour idle, or another one loaded since)
+     starts loading while it is typed, not after it is sent. */
+  panel.onShown = () => void warmLocal(true)
 
   priority = new PriorityManager(() => panel.browserWindow)
 

@@ -61,6 +61,9 @@ export class Panel {
    */
   private because = 'startup'
 
+  /** Called each time the panel is brought up for the user (main/index.ts preloads a local model). */
+  onShown?: () => void
+
   constructor(private readonly settings: SettingsStore) {}
 
   /**
@@ -446,6 +449,7 @@ export class Panel {
         })
       }
       win.webContents.send(IPC.panelShown)
+      this.onShown?.()
       return
     }
     /*
@@ -544,6 +548,7 @@ export class Panel {
     if (hwnd !== null) this.activator?.(hwnd)
 
     win.webContents.send(IPC.panelShown)
+    this.onShown?.()
     this.watchKeyboard(polite ? 'focus()' : 'minimize/restore')
   }
 
@@ -647,6 +652,7 @@ export class Panel {
     win.focus()
     win.webContents.focus()
     win.webContents.send(IPC.panelShown)
+    this.onShown?.()
 
     /**
      * Says whether it worked, which it never used to.
