@@ -92,6 +92,15 @@ check('a message to a stopped Ollama starts it first, and says why, not "get a k
 
 /* --------------------------- quick: "longer than 2 minutes to respond to hi" */
 check('a warm-up and the turn after it land on the same context, so nothing reloads', N.contextFor({ model: 'm', max_tokens: 1, messages: [{ role: 'system', content: 'x'.repeat(22_000) }, { role: 'user', content: 'hi' }] }) === N.contextFor({ model: 'm', max_tokens: 4096, messages: [{ role: 'system', content: 'x'.repeat(22_000) }, { role: 'user', content: 'hi' }] }), true)
+/* "34 seconds, then a minute, then two minutes, for hi": Ollama puts every system message at the top, so a fact that changed re-read the whole chat. */
+const sys0 = { role: 'system', content: 'You are Wumpy.' }
+const turn = (title, history) => N.toNative({ model: 'm', messages: [sys0, ...history, { role: 'system', content: `Facts: titled ${title}` }, { role: 'user', content: 'and now?' }] }, 4_096).messages
+const one = turn('untitled', [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }])
+check('the facts go inside the newest message, not as a second system message', one.filter((m) => m.role === 'system').length === 1 && /Facts: titled untitled[\s\S]*and now\?$/.test(one.at(-1).content), true)
+const two = turn('Greetings', [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'Hello!' }])
+check('so a changed fact leaves the instructions and every earlier turn as they were', JSON.stringify(one.slice(0, -1)) === JSON.stringify(two.slice(0, -1)), true)
+check('the first system message stays where it is', one[0], sys0)
+check('a picture in the newest message keeps its picture', N.toNative({ model: 'm', messages: [sys0, { role: 'user', content: 'hi' }, { role: 'system', content: 'Facts' }, { role: 'user', content: [{ type: 'text', text: 'what?' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] }] }, 4_096).messages.at(-1), { role: 'user', content: '(From Wumpy, not written by them:)\nFacts\n\n(Their message:)\n\nwhat?', images: ['QUJD'] })
 check('kept loaded for half an hour, not five minutes', N.toNative({ model: 'm', messages: [] }, 16_384).keep_alive, '30m')
 check('a local model gets the short form of the instructions', /lean: settings\.get\('leanPrompt'\) \|\| process\.env\.WUMPY_LEAN === '1' \|\| providerFor\(activeModel\(\)\) === 'ollama'/.test(main), true)
 check('titles and summaries go elsewhere, not into what Ollama has read', /function backgroundModel[\s\S]{0,700}providerFor\(model\) === 'ollama'\) return cloud\?\.ready\(DEFAULT_MODEL\)\.ok \? DEFAULT_MODEL : null/.test(main), true)

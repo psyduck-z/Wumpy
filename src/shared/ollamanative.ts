@@ -74,9 +74,47 @@ function base64Of(url: string): string | null {
   return m ? m[1] : null
 }
 
+/**
+ * A system message after the conversation has begun, moved into the user
+ * message it stands before.
+ *
+ * Wumpy puts its facts (the date, the chat's title, the skills, what is
+ * remembered) just before the newest message, so the instructions and every
+ * earlier turn are the same from one request to the next and Ollama reuses
+ * what it read of them. But Ollama's chat templates gather EVERY system
+ * message into the one block at the very top of the prompt. A fact that
+ * changed - the title arriving after the first answer, one thing remembered -
+ * then changed the start of the prompt, and the whole conversation was read
+ * again: "34 seconds, then a minute, then two minutes, for hi". In the user
+ * message the facts are read with that message only, and what is before it
+ * stays as Ollama last read it.
+ */
+export function foldLateSystem(messages: OpenAiMessage[]): OpenAiMessage[] {
+  const out: OpenAiMessage[] = []
+  let held: string[] = []
+  let begun = false
+  for (const m of messages) {
+    if (m.role === 'system' && begun) {
+      if (typeof m.content === 'string' && m.content.trim()) held.push(m.content)
+      else if (Array.isArray(m.content)) held.push(m.content.map((p) => p.text ?? '').join('\n'))
+      continue
+    }
+    if (m.role !== 'system') begun = true
+    if (held.length && m.role === 'user') {
+      const note = `(From Wumpy, not written by them:)\n${held.join('\n\n')}\n\n(Their message:)\n`
+      const content = typeof m.content === 'string' || m.content === null ? note + (m.content ?? '') : [{ type: 'text', text: note }, ...m.content]
+      out.push({ ...m, content })
+      held = []
+    } else out.push(m)
+  }
+  /* Nothing after them to carry them: kept as they were sent. */
+  for (const text of held) out.push({ role: 'system', content: text })
+  return out
+}
+
 /** The request for /api/chat. */
 export function toNative(req: OpenAiRequest, numCtx: number): Record<string, unknown> {
-  const messages = req.messages.map((m) => {
+  const messages = foldLateSystem(req.messages).map((m) => {
     if (typeof m.content === 'string' || m.content === null) return { role: m.role, content: m.content ?? '' }
     const text: string[] = []
     const images: string[] = []
