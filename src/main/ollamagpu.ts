@@ -1,7 +1,8 @@
 /**
- * Settings → "Use graphics for local models", on Windows: the user's
- * environment settings that tell Ollama to use the built-in GPU, and Ollama
- * restarted so it reads them (see @shared/ollamagpu).
+ * Ollama's settings that Wumpy manages, on Windows: the built-in GPU
+ * (Settings → "Use graphics for local models") and two requests at once while
+ * self-review is on - set as the user's environment, and Ollama restarted so
+ * it reads them (see @shared/ollamagpu).
  *
  * Set for the user (HKCU\Environment), so Ollama started any other way - the
  * Start menu, at login - uses them too, and taken away again when it is
@@ -10,7 +11,7 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { GPU_ENV, gpuChanges } from '@shared/ollamagpu'
+import { envChanges } from '@shared/ollamagpu'
 import { findOllama } from './ollama'
 
 function run(file: string, args: string[]): Promise<{ ok: boolean; out: string }> {
@@ -27,32 +28,33 @@ async function readUserEnv(name: string): Promise<string | null> {
 }
 
 /**
- * Brings the user's settings and Wumpy's own environment in line with `on`,
- * and restarts Ollama when that changed anything and it is running. Returns
- * whether Ollama was restarted.
+ * Brings the user's settings and Wumpy's own environment in line with
+ * `wanted` (@shared/ollamagpu ollamaEnv), and restarts Ollama when that
+ * changed anything and it is running. Returns the names that changed when
+ * Ollama was restarted, else an empty list.
  */
-export async function applyOllamaGpu(on: boolean, running: boolean, log: (line: string) => void): Promise<boolean> {
-  if (process.platform !== 'win32') return false
+export async function applyOllamaEnv(wanted: Record<string, string | null>, running: boolean, log: (line: string) => void): Promise<string[]> {
+  if (process.platform !== 'win32') return []
   /* Wumpy's own copy: an Ollama Wumpy starts later (main/ollama.ts) inherits it. */
-  for (const [name, value] of Object.entries(GPU_ENV)) {
-    if (on) process.env[name] = value
+  for (const [name, value] of Object.entries(wanted)) {
+    if (value !== null) process.env[name] = value
     else delete process.env[name]
   }
   const now: Record<string, string | null> = {}
-  for (const name of Object.keys(GPU_ENV)) now[name] = await readUserEnv(name)
-  const changes = gpuChanges(on, now)
-  if (Object.keys(changes).length === 0) return false
+  for (const name of Object.keys(wanted)) now[name] = await readUserEnv(name)
+  const changes = envChanges(wanted, now)
+  if (Object.keys(changes).length === 0) return []
 
   /* SetEnvironmentVariable for the user also tells Windows, so what starts next sees it. Constant names and values only. */
   const script = Object.entries(changes)
     .map(([name, value]) => `[Environment]::SetEnvironmentVariable('${name}', ${value === null ? '$null' : `'${value}'`}, 'User')`)
     .join('; ')
   const set = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script])
-  log(`[wumpy] Ollama graphics ${on ? 'on' : 'off'}: ${set.ok ? 'set' : 'could not set'} ${Object.keys(changes).join(', ')} for this user`)
-  if (!set.ok || !running) return false
+  log(`[wumpy] Ollama settings: ${set.ok ? 'set' : 'could not set'} ${Object.entries(changes).map(([n, v]) => `${n}=${v ?? '(none)'}`).join(', ')} for this user`)
+  if (!set.ok || !running) return []
 
   const found = findOllama('win32', process.env, existsSync)
-  if (found.kind !== 'start') return false
+  if (found.kind !== 'start') return []
   await run('powershell.exe', [
     '-NoProfile',
     '-NonInteractive',
@@ -64,10 +66,10 @@ export async function applyOllamaGpu(on: boolean, running: boolean, log: (line: 
     const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env: process.env })
     child.on('error', (err) => log(`[wumpy] could not start Ollama again: ${err.message}`))
     child.unref()
-    log(`[wumpy] restarted Ollama so it reads the graphics settings (${found.command})`)
-    return true
+    log(`[wumpy] restarted Ollama so it reads them (${found.command})`)
+    return Object.keys(changes)
   } catch (err) {
     log(`[wumpy] could not start Ollama again: ${err instanceof Error ? err.message : String(err)}`)
-    return false
+    return []
   }
 }

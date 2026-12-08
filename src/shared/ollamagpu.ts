@@ -17,13 +17,29 @@ export const GPU_ENV: Readonly<Record<string, string>> = {
   OLLAMA_VULKAN: '1'
 }
 
-/** What has to change in the user's settings: name → the value wanted, null to remove it. */
-export function gpuChanges(on: boolean, now: Record<string, string | null>): Record<string, string | null> {
+/**
+ * Two requests at once on one loaded model, while self-review is on: "allow
+ * the local model to self review, like you can run two of the same models at
+ * the same time, just a bit slower". The mentor gets a slot of its own beside
+ * the chat; the model is loaded once, and only the working memory for the
+ * second slot is extra.
+ */
+export const PARALLEL_ENV: Readonly<Record<string, string>> = {
+  OLLAMA_NUM_PARALLEL: '2'
+}
+
+/** Every setting Wumpy manages for Ollama: name → the value wanted, null for none. */
+export function ollamaEnv(gpu: boolean, review: boolean): Record<string, string | null> {
   const out: Record<string, string | null> = {}
-  for (const [name, value] of Object.entries(GPU_ENV)) {
-    const want = on ? value : null
-    if ((now[name] ?? null) !== want) out[name] = want
-  }
+  for (const [name, value] of Object.entries(GPU_ENV)) out[name] = gpu ? value : null
+  for (const [name, value] of Object.entries(PARALLEL_ENV)) out[name] = review ? value : null
+  return out
+}
+
+/** What has to change in the user's settings: name → the value wanted, null to remove it. */
+export function envChanges(wanted: Record<string, string | null>, now: Record<string, string | null>): Record<string, string | null> {
+  const out: Record<string, string | null> = {}
+  for (const [name, want] of Object.entries(wanted)) if ((now[name] ?? null) !== want) out[name] = want
   return out
 }
 

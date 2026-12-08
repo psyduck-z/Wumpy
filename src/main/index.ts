@@ -173,8 +173,8 @@ import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { findOllama, startOllama } from './ollama'
 import { chatFetch, isLoaded, ollamaPs } from './ollamachat'
-import { applyOllamaGpu } from './ollamagpu'
-import { gpuShare, gpuWords } from '@shared/ollamagpu'
+import { applyOllamaEnv } from './ollamagpu'
+import { gpuShare, gpuWords, ollamaEnv } from '@shared/ollamagpu'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -852,24 +852,26 @@ function warmLocal(check = false): Promise<void> {
 }
 
 /**
- * Settings → "Use graphics for local models" (Windows): Ollama told to use
- * the built-in GPU and restarted so it reads that, or put back as it was
- * (main/ollamagpu.ts). Then the model is loaded again ahead of the next
- * message, and sayGraphics reports where it landed.
+ * Ollama's settings that follow Wumpy's (Windows): the built-in GPU while
+ * "Use graphics for local models" is on, and two requests at once while
+ * self-review is on, so the mentor runs in a slot of its own beside the chat
+ * (main/ollamagpu.ts). Ollama is restarted when one changed; then the model
+ * is loaded again ahead of the next message, and sayGraphics reports where
+ * it landed.
  */
 async function useGraphics(): Promise<void> {
   if (process.platform !== 'win32') return
-  const on = settings.get('localGpu') !== false
-  const restarted = await applyOllamaGpu(on, localUp.has('ollama'), (line) => console.log(line))
-  if (!restarted) return
+  const gpu = settings.get('localGpu') !== false
+  const review = settings.get('reflect') === true
+  const changed = await applyOllamaEnv(ollamaEnv(gpu, review), localUp.has('ollama'), (line) => console.log(line))
+  if (changed.length === 0) return
   warmedFor = ''
   graphicsSaid = ''
-  panel?.send(
-    IPC.syncNote,
-    on
-      ? 'Restarted Ollama so it can use this computer\'s graphics. The model is loading again; Wumpy says here how much of it went on the graphics.'
-      : 'Restarted Ollama on the processor only.'
-  )
+  const why: string[] = []
+  if (changed.some((n) => n !== 'OLLAMA_NUM_PARALLEL')) why.push(gpu ? "to use this computer's graphics" : 'on the processor only')
+  if (changed.includes('OLLAMA_NUM_PARALLEL'))
+    why.push(review ? 'so self-review runs in a slot of its own beside your chat, on the same model' : 'back to one request at a time, now self-review is off')
+  panel?.send(IPC.syncNote, `Restarted Ollama ${why.join(', and ')}. The model is loading again.`)
   for (let i = 0; i < 30 && !localUp.has('ollama'); i++) {
     await new Promise((r) => setTimeout(r, 1000))
     await checkLocal()
@@ -1476,7 +1478,7 @@ function registerIpc(): void {
        Wumpy's instructions into it now, not at the first message - and again
        when picked a second time after Ollama let it go. */
     const switched = next.model !== known.model
-    const graphics = (next.localGpu !== false) !== (known.localGpu !== false)
+    const graphics = (next.localGpu !== false) !== (known.localGpu !== false) || (next.reflect === true) !== (known.reflect === true)
     known = next
     if (switched && providerFor(next.model) === 'ollama') void warmLocal(true)
     if (graphics) void useGraphics()
