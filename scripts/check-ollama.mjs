@@ -80,6 +80,22 @@ check('and none straight to /chat/completions', /fetch\(`\$\{PROVIDERS\[provider
 check('Ollama by node:http, with no five-minute header limit', /request\(url, \{ method: 'POST'/.test(chat) && /post\(`\$\{ollamaRoot\(\)\}\/api\/chat`/.test(chat), true)
 check('a local model gets fifteen minutes before its first word', /LOCAL_FIRST_MS = 15 \* 60_000/.test(cloud) && /keyless && waits\+\+ === 0/.test(cloud), true)
 
+/* ---------------- "a version that uses the GPU ... if it's not faster, go back" */
+const G = await load('src/shared/ollamagpu.ts', 'ollama-gpu')
+check('on: both settings set for the user, whichever this Ollama reads', G.gpuChanges(true, {}), { OLLAMA_IGPU_ENABLE: '1', OLLAMA_VULKAN: '1' })
+check('already set: nothing to change, so Ollama is not restarted', G.gpuChanges(true, { OLLAMA_IGPU_ENABLE: '1', OLLAMA_VULKAN: '1' }), {})
+check('off: taken away again, "go back"', G.gpuChanges(false, { OLLAMA_IGPU_ENABLE: '1', OLLAMA_VULKAN: '1' }), { OLLAMA_IGPU_ENABLE: null, OLLAMA_VULKAN: null })
+check('off and never set: nothing', G.gpuChanges(false, { OLLAMA_IGPU_ENABLE: null }), {})
+const ps = { models: [{ name: 'qwen4:latest', size: 40e9, size_vram: 30e9 }] }
+check('how much is on the graphics, from /api/ps (a bare name is :latest)', [G.gpuShare(ps, 'qwen4'), G.gpuShare(ps, 'qwen4:latest'), G.gpuShare(ps, 'gemma3'), G.gpuShare(null, 'qwen4')], [75, 75, null, null])
+check('said as ollama ps says it', G.gpuWords('qwen4', 75, true), '**qwen4** is running 75% on the graphics, 25% on the processor.')
+check('and when the graphics were not used, how to go back', /processor only[\s\S]*off puts it back/.test(G.gpuWords('qwen4', 0, true)), true)
+const gpuMain = readFileSync('src/main/ollamagpu.ts', 'utf8')
+check('only the server and tray app restarted, not an ollama run in a terminal', /'ollama app\.exe'/.test(gpuMain) && /\(serve\|runner\)/.test(gpuMain), true)
+check('restarted only when something changed', /if \(Object\.keys\(changes\)\.length === 0\) return false/.test(gpuMain), true)
+check('applied at start, and when the switch is flipped', /moveOffMissingLocal\(\)\n  void useGraphics\(\)/.test(main) && /if \(graphics\) void useGraphics\(\)/.test(main), true)
+check('where the model landed is said once it is loaded', /ahead of time \(\$\{s\}s\)`\)\n        void sayGraphics\(model\)/.test(main), true)
+
 /* ------------------------- a local model stays on the computer that has it */
 const S = await load('src/shared/settingsync.ts', 'ollama-settingsync')
 const D = await load('src/shared/defaults.ts', 'ollama-defaults')

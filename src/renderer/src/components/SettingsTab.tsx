@@ -487,6 +487,11 @@ export function SettingsTab({
         <Row what="Quick replies on local models" sub="a model on this computer reads a few hundred words before answering, not thousands: replies in seconds. Commands and search still work; screen, apps and files need this off">
           <Toggle on={settings.localQuick ?? true} label="Quick replies on local models" onChange={toggle('localQuick')} />
         </Row>
+        {!ON_LINUX && (
+          <Row what="Use graphics for local models" sub="trial: Ollama uses this computer's built-in graphics as well as the processor, and is restarted to do it. Off puts it back as it was">
+            <Toggle on={settings.localGpu ?? true} label="Use graphics for local models" onChange={toggle('localGpu')} />
+          </Row>
+        )}
         <Row what="Re-rank models" sub="measures their speed on your spare key" cmd="/rank">
           <Toggle on={settings.autoRank} label="Re-rank models" onChange={(next) => void window.wumpy.rank.set({ on: next }).then(() => onPatch({}))} />
         </Row>

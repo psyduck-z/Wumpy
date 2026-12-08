@@ -35,6 +35,16 @@ async function loadedNow(): Promise<Loaded[]> {
   }
 }
 
+/** Ollama's /api/ps as it answers, or null. */
+export async function ollamaPs(): Promise<unknown> {
+  try {
+    const r = await fetch(`${ollamaRoot()}/api/ps`, { signal: AbortSignal.timeout(3_000) })
+    return r.ok ? await r.json() : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Whether this model is in Ollama's memory right now; null when Ollama does
  * not answer. A bare name is Ollama's `:latest`.

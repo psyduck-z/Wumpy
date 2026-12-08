@@ -29,7 +29,7 @@ const types = read('src/shared/types.ts')
 
 check('the daemon is asked, on its own /models', /fetch\(`\$\{PROVIDERS\[id\]\.base\}\/models`/.test(main), true)
 check('briefly', /AbortSignal\.timeout\(1500\)/.test(main), true)
-check('before the first status is reported', /await checkLocal\(\)\s+[\s\S]{0,120}moveOffMissingLocal\(\)\s+setInterval\(\(\) => void checkLocal\(\)\.then\(\(\) => warmLocal\(\)\), 30_000\)\.unref\(\)\s+await refreshModels\(\)/.test(main), true)
+check('before the first status is reported', /await checkLocal\(\)\s+[\s\S]{0,120}moveOffMissingLocal\(\)\s+void useGraphics\(\)\s+setInterval\(\(\) => void checkLocal\(\)\.then\(\(\) => warmLocal\(\)\), 30_000\)\.unref\(\)\s+await refreshModels\(\)/.test(main), true)
 check('one look at a time', /localChecking \?\?= /.test(main), true)
 check('a change is passed on', /if \(changed && panel\) await refreshModels\(\)/.test(main), true)
 check('the key status carries it', /local: await \(/.test(main) && /local\?: ProviderName\[\]/.test(types), true)

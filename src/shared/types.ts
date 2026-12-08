@@ -706,6 +706,12 @@ export interface WumpySettings {
    */
   localQuick: boolean
   /**
+   * Windows: Ollama told to use the laptop's built-in graphics, and restarted
+   * so it does (main/ollamagpu.ts). A trial: "if the tokens per second is
+   * faster we'll go with that, if not go back" - off takes the settings away.
+   */
+  localGpu: boolean
+  /**
    * Whether the one-time move off Google has already happened.
    *
    * Google left the picker, but `providerFor` still routes `gemini-*` so a

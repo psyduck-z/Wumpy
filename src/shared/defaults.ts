@@ -88,6 +88,8 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   leanPrompt: false,
   // See WumpySettings.localQuick.
   localQuick: true,
+  // See WumpySettings.localGpu. On for the trial.
+  localGpu: true,
 
   /* False so an existing settings file is migrated once; a fresh install
      starts on DEFAULT_MODEL anyway and the migration finds nothing to do. */

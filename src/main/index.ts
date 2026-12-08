@@ -172,7 +172,9 @@ import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { findOllama, startOllama } from './ollama'
-import { chatFetch, isLoaded } from './ollamachat'
+import { chatFetch, isLoaded, ollamaPs } from './ollamachat'
+import { applyOllamaGpu } from './ollamagpu'
+import { gpuShare, gpuWords } from '@shared/ollamagpu'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
 import { savesIn, withoutKept } from '@shared/kept'
@@ -837,13 +839,55 @@ function warmLocal(check = false): Promise<void> {
         warmedFor = ''
         warmFailed.set(model, Date.now())
         console.log(`[wumpy] could not read Wumpy's instructions into ${model} ahead of time (${s}s): ${why}`)
-      } else console.log(`[wumpy] read Wumpy's instructions into ${model} ahead of time (${s}s)`)
+      } else {
+        console.log(`[wumpy] read Wumpy's instructions into ${model} ahead of time (${s}s)`)
+        void sayGraphics(model)
+      }
     })
     .finally(() => {
       warming = null
     })
   warming = { model, done }
   return done
+}
+
+/**
+ * Settings → "Use graphics for local models" (Windows): Ollama told to use
+ * the built-in GPU and restarted so it reads that, or put back as it was
+ * (main/ollamagpu.ts). Then the model is loaded again ahead of the next
+ * message, and sayGraphics reports where it landed.
+ */
+async function useGraphics(): Promise<void> {
+  if (process.platform !== 'win32') return
+  const on = settings.get('localGpu') !== false
+  const restarted = await applyOllamaGpu(on, localUp.has('ollama'), (line) => console.log(line))
+  if (!restarted) return
+  warmedFor = ''
+  graphicsSaid = ''
+  panel?.send(
+    IPC.syncNote,
+    on
+      ? 'Restarted Ollama so it can use this computer\'s graphics. The model is loading again; Wumpy says here how much of it went on the graphics.'
+      : 'Restarted Ollama on the processor only, as it was before the trial.'
+  )
+  for (let i = 0; i < 30 && !localUp.has('ollama'); i++) {
+    await new Promise((r) => setTimeout(r, 1000))
+    await checkLocal()
+  }
+  if (providerFor(activeModel()) === 'ollama') void warmLocal()
+}
+
+/** Where the model landed once loaded - graphics, processor or both - said in the chat when it changes. Windows only, where the trial is. */
+let graphicsSaid = ''
+async function sayGraphics(model: string): Promise<void> {
+  if (process.platform !== 'win32') return
+  const share = gpuShare(await ollamaPs(), model)
+  if (share === null) return
+  const line = gpuWords(model, share, settings.get('localGpu') !== false)
+  if (line === graphicsSaid) return
+  graphicsSaid = line
+  console.log(`[wumpy] ${line.replace(/\*\*/g, '')}`)
+  panel?.send(IPC.syncNote, line)
 }
 
 /**
@@ -1432,8 +1476,10 @@ function registerIpc(): void {
        Wumpy's instructions into it now, not at the first message - and again
        when picked a second time after Ollama let it go. */
     const switched = next.model !== known.model
+    const graphics = (next.localGpu !== false) !== (known.localGpu !== false)
     known = next
     if (switched && providerFor(next.model) === 'ollama') void warmLocal(true)
+    if (graphics) void useGraphics()
   })
 
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<WumpySettings>) => {
@@ -4104,6 +4150,7 @@ void app.whenReady().then(async () => {
   await checkLocal()
   /* After the first look, so an Ollama that answers is never taken for missing. */
   moveOffMissingLocal()
+  void useGraphics()
   setInterval(() => void checkLocal().then(() => warmLocal()), 30_000).unref()
   await refreshModels()
 
