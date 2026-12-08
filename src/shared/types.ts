@@ -907,6 +907,19 @@ export interface AgentView {
   thing?: string
 }
 
+/**
+ * What an agent has done, for its card's "Show its work": "I kind of want to
+ * see what the background agent's doing". Its brief, everything it wrote,
+ * everything Wumpy told it back (command output, test results), and what it
+ * is writing this moment.
+ */
+export interface AgentWork {
+  entries: Array<{ who: 'brief' | 'agent' | 'wumpy'; text: string }>
+  /** Its reply as it streams in; empty between replies. */
+  writing: string
+  live: boolean
+}
+
 /** A monitor a chat set on its agents. */
 export interface MonitorView {
   id: string
@@ -1149,6 +1162,7 @@ export const IPC = {
   /** Background agents (see @shared/agents): start the ones an answer asks for, and its monitors; stop one. */
   agentsStart: 'agents:start',
   agentsStop: 'agents:stop',
+  agentsWork: 'agents:work',
   /** Every agent there is, for the cards. */
   agentsList: 'agents:list',
   /** Main tells the panel the list changed. */

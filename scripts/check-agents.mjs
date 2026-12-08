@@ -264,6 +264,48 @@ const until = async (f) => {
 }
 
 {
+  /* "I kind of want to see what the background agent's doing": its card's "Show its work". */
+  let mid = null
+  let h
+  h = harness(
+    (messages) => {
+      const system = messages[0].content
+      if (system.startsWith('You are a reviewing agent')) return 'VERDICT: ACCEPT\nNOTES: Fine.'
+      const last = messages[messages.length - 1]
+      if (last.role === 'user' && last.content.includes('says 41%')) return 'REPORT:\nThe disk is 41% full.'
+      return `${BT}wumpy-run-bash\n# How full\ndf -h /\n${BT}`
+    },
+    {
+      deps: {
+        turn: async (_m, messages, _k, o) => {
+          const system = messages[0].content
+          const last = messages[messages.length - 1]
+          const reply = system.startsWith('You are a reviewing agent')
+            ? 'VERDICT: ACCEPT\nNOTES: Fine.'
+            : last.role === 'user' && last.content.includes('says 41%')
+              ? 'REPORT:\nThe disk is 41% full.'
+              : `${BT}wumpy-run-bash\n# How full\ndf -h /\n${BT}`
+          o.onText?.(reply.slice(0, 8))
+          if (!mid && !system.startsWith('You are a reviewing agent')) mid = h.agents.transcript(h.agents.forChat('w')[0].id)
+          o.onText?.(reply)
+          return { text: reply, status: 200, promptTokens: 1, completionTokens: 1, ms: 1 }
+        }
+      }
+    }
+  )
+  h.agents.start('w', 'm', [{ title: 'Check the disk', brief: 'How full is the disk?' }])
+  await until(() => h.ready.length > 0)
+  const id = h.agents.forChat('w')[0].id
+  check('while it writes, the words so far show, live', [mid?.writing, mid?.live], [`${BT}wumpy`, true])
+  const work = h.agents.transcript(id)
+  check('after: its brief, what it wrote, and what Wumpy told it back', work.entries.map((e) => e.who), ['brief', 'agent', 'wumpy', 'agent'])
+  check('the command\'s output is in it', /df -h \/ says 41%/.test(work.entries[2].text), true)
+  check('nothing half-written left over, and no longer live', [work.writing, work.live], ['', false])
+  check('the instructions it was given are not shown', work.entries.some((e) => /You are/.test(e.text)), false)
+  check('an agent that is not there: nothing', h.agents.transcript('nope'), null)
+}
+
+{
   /* Sent back once with notes, fixed, accepted. */
   let reviews = 0
   const h = harness((messages) => {

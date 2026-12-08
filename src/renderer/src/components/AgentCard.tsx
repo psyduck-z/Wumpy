@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { AgentWork } from '@shared/types'
 import { agentAsks, monitorAsks } from '@shared/agents'
 import { agentFor, monitorFor, useAgentState } from '../agentstate'
 import { KindMark } from './KindMark'
@@ -38,7 +39,7 @@ export function AgentCard({
   const ask = agentAsks(`${BT}wumpy-agent\n${body}${BT}`)[0]
   const { agents } = useAgentState()
   const agent = ask ? agentFor(agents, messageId, ask.title) : undefined
-  const [open, setOpen] = useState<'none' | 'brief' | 'report'>('none')
+  const [open, setOpen] = useState<'none' | 'brief' | 'report' | 'work'>('none')
   const live = agent && (agent.status === 'queued' || agent.status === 'working' || agent.status === 'reviewing')
 
   /* The clock ticks while it works, and only then. */
@@ -108,6 +109,11 @@ export function AgentCard({
         </ol>
       )}
       <div className="agent-toggles">
+        {agent && (
+          <button type="button" className="cmd-toggle" onClick={() => setOpen(open === 'work' ? 'none' : 'work')}>
+            {open === 'work' ? 'Hide its work' : 'Show its work'}
+          </button>
+        )}
         <button type="button" className="cmd-toggle" onClick={() => setOpen(open === 'brief' ? 'none' : 'brief')}>
           {open === 'brief' ? 'Hide the brief' : 'The brief'}
         </button>
@@ -117,8 +123,72 @@ export function AgentCard({
           </button>
         )}
       </div>
+      {open === 'work' && agent && <AgentWorkView id={agent.id} />}
       {open === 'brief' && <pre className="cmd-body agent-text">{ask?.brief ?? body}</pre>}
       {open === 'report' && agent?.report && <pre className="cmd-body agent-text">{agent.report}</pre>}
+    </div>
+  )
+}
+
+const WHO: Record<AgentWork['entries'][number]['who'], string> = {
+  brief: 'Its brief',
+  agent: 'It wrote',
+  wumpy: 'Wumpy told it'
+}
+
+/**
+ * "I kind of want to see what the background agent's doing. You can click
+ * expand": its whole conversation - each reply, each command's output and
+ * test result Wumpy gave back - and the reply it is writing, word by word.
+ * Asked for every second while open and the agent works; once when it is done.
+ */
+function AgentWorkView({ id }: { id: string }): React.JSX.Element {
+  const [work, setWork] = useState<AgentWork | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  /* Kept at the bottom while it is there, so the newest words stay in sight; left alone once scrolled up to read. */
+  const pinned = useRef(true)
+  useEffect(() => {
+    let gone = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const look = async (): Promise<void> => {
+      const w = await window.wumpy.agents.work(id).catch(() => null)
+      if (gone) return
+      setWork(w)
+      if (w?.live) timer = setTimeout(() => void look(), 1000)
+    }
+    void look()
+    return () => {
+      gone = true
+      clearTimeout(timer)
+    }
+  }, [id])
+  useEffect(() => {
+    const el = box.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [work])
+  if (!work) return <pre className="cmd-body agent-text">Loading…</pre>
+  return (
+    <div
+      ref={box}
+      className="cmd-body agent-text agent-work"
+      onScroll={(e) => {
+        const el = e.currentTarget
+        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+      }}
+    >
+      {work.entries.map((e, i) => (
+        <div key={i} className={`agent-work-entry is-${e.who}`}>
+          <div className="agent-work-who">{WHO[e.who]}</div>
+          <pre>{e.text}</pre>
+        </div>
+      ))}
+      {work.writing && (
+        <div className="agent-work-entry is-agent is-live">
+          <div className="agent-work-who">Writing now…</div>
+          <pre>{work.writing}</pre>
+        </div>
+      )}
+      {work.live && !work.writing && <div className="agent-work-who">Working…</div>}
     </div>
   )
 }

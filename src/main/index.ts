@@ -3193,6 +3193,7 @@ function registerIpc(): void {
   })
   ipcMain.handle(IPC.agentsList, () => agents?.list() ?? { agents: [], monitors: [] })
   ipcMain.handle(IPC.agentsStop, (_e, id: string) => agents?.stop(String(id)))
+  ipcMain.handle(IPC.agentsWork, (_e, id: string) => agents?.transcript(String(id)) ?? null)
   ipcMain.handle(IPC.agentsPending, (_e, chatId: string) => agents?.pendingFor(String(chatId)) ?? [])
   ipcMain.handle(IPC.agentsDelivered, (_e, id: string) => agents?.delivered(String(id)))
   ipcMain.handle(IPC.agentsFile, (_e, id: string) => agents?.fileOf(String(id)) ?? null)

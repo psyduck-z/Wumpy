@@ -82,11 +82,12 @@ export function checkForUpdate(): void {
     void checkLinux()
     return
   }
-  if (!deps || state.stage === 'downloading' || state.stage === 'ready') return
-  set({ stage: 'checking' })
+  if (!deps || state.stage === 'downloading' || state.stage === 'checking') return
+  /* With one downloaded and waiting, still looked: a newer one replaces it (stillNewest). */
+  if (state.stage !== 'ready') set({ stage: 'checking' })
   updater().checkForUpdates().catch((err) => {
     deps?.log(`[update] could not check: ${failed(err)}`)
-    set({ stage: 'failed', checkedAt: Date.now() })
+    if (state.stage !== 'ready') set({ stage: 'failed', checkedAt: Date.now() })
   })
 }
 
@@ -180,6 +181,11 @@ export async function updateNow(force = false, typed = true): Promise<{ ok: bool
   if (!deps) return { ok: false, message: 'Updating is not set up on this system.' }
   if (!linux) {
     if (state.stage === 'ready') {
+      const had = state.next
+      if (!(await stillNewest())) {
+        restartWhenReady = typed ? 'typed' : 'auto'
+        return { ok: true, message: `A newer Wumpy came out while ${had} was waiting: downloading ${state.next ?? 'it'} instead, then restarting into it.` }
+      }
       return {
         ok: true,
         message: restart(`to install Wumpy ${state.next}`, `Restarting into Wumpy ${state.next}.`, `Restarting into Wumpy ${state.next}`)
@@ -240,6 +246,8 @@ export function startUpdates(d: UpdateDeps): void {
      wumpy.log, which is where anyone looks. */
   updater().logger = null
   updater().on('update-available', (info) => {
+    /* The one already downloaded and waiting, found again by a look for a newer one: nothing to do. */
+    if (state.stage === 'ready' && info.version === state.next) return
     d.log(`[update] ${info.version} is out; downloading it`)
     set({ stage: 'downloading', next: info.version, percent: 0, checkedAt: Date.now() })
   })
@@ -250,6 +258,13 @@ export function startUpdates(d: UpdateDeps): void {
   updater().on('update-downloaded', (info) => {
     d.log(`[update] ${info.version} downloaded; it installs at the next restart, or once Wumpy is idle`)
     set({ stage: 'ready', next: info.version, percent: 100 })
+    /* Update pressed while a newer one was found to download first: restarted into now. */
+    if (restartWhenReady) {
+      const typed = restartWhenReady === 'typed'
+      restartWhenReady = null
+      d.restart(`to install Wumpy ${info.version}`, typed)
+      return
+    }
     /* Asked for from another device: restarted into now, not after ten quiet minutes. */
     if (asked) void tryAsked()
   })
@@ -268,9 +283,47 @@ export function startUpdates(d: UpdateDeps): void {
   setTimeout(checkForUpdate, 60_000).unref?.()
   setInterval(checkForUpdate, EVERY_MS).unref?.()
   setInterval(() => {
-    if (state.stage === 'ready' && d.idle()) d.restart(`to install Wumpy ${state.next} while nobody is using it`)
+    if (state.stage !== 'ready' || !d.idle()) return
+    void stillNewest().then((newest) => {
+      if (newest && state.stage === 'ready' && d.idle()) d.restart(`to install Wumpy ${state.next} while nobody is using it`)
+    })
   }, LOOK_EVERY_MS).unref?.()
 }
+
+/**
+ * Straight to the newest: "when you update, always update to the latest
+ * version, don't just update step by step". A downloaded update used to wait
+ * as it was, nothing newer looked for, so pressing Update installed 0.1.135
+ * while 0.1.136 was already out - and then it was Update again. Before
+ * restarting into one, one more look: a newer one is downloaded instead, and
+ * that is what gets installed. True when the one waiting is the newest (or
+ * nothing could be asked).
+ */
+async function stillNewest(): Promise<boolean> {
+  if (linux || state.stage !== 'ready') return true
+  const had = state.next
+  try {
+    const found = (await updater().checkForUpdates())?.updateInfo?.version
+    if (found && had && newerVersion(found, had)) {
+      deps?.log(`[update] ${found} came out while ${had} was waiting; installing ${found} instead`)
+      return false
+    }
+  } catch {
+    /* No answer: the one waiting is still an update. */
+  }
+  return true
+}
+
+/** Whether version a (0.1.136) is newer than b (0.1.135). */
+export function newerVersion(a: string, b: string): boolean {
+  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0)
+  const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
+  return false
+}
+
+/** Update pressed, or typed, while a newer one was found: restart once that has downloaded. */
+let restartWhenReady: 'typed' | 'auto' | null = null
 
 /**
  * A restart with an update waiting: the installer runs silently and starts
@@ -353,6 +406,9 @@ async function tryAsked(): Promise<void> {
   }
   if (state.stage === 'ready') {
     if (deps.answering?.()) return again(30_000)
+    /* A newer one than the one waiting: downloaded first, and update-downloaded comes back here. */
+    if (!(await stillNewest())) return again(5 * 60_000)
+    if (asked !== a) return
     asked = null
     deps.restart('to start the update another device asked for')
     return

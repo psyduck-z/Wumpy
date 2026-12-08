@@ -423,7 +423,7 @@ export class CloudClient {
     model: string,
     messages: WireMessage[],
     index: number,
-    opts: { numPredict: number; timeoutMs: number; idleMs?: number; signal?: AbortSignal }
+    opts: { numPredict: number; timeoutMs: number; idleMs?: number; signal?: AbortSignal; onText?: (soFar: string) => void }
   ): Promise<{ text: string | null; status: number; error?: string; promptTokens: number; completionTokens: number; ms: number; cutOff?: boolean }> {
     const started = Date.now()
     const nothing = { text: null, promptTokens: 0, completionTokens: 0 }
@@ -527,6 +527,7 @@ export class CloudClient {
           const content = delta?.content
           if (content) {
             text += content
+            opts.onText?.(text)
             heard()
           } else if ((delta?.reasoning || delta?.reasoning_content) && Date.now() - started < THINKING_MS) {
             /* Thinking is going on too - for so long. */

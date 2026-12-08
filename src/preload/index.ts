@@ -19,6 +19,7 @@ import type { LookResult } from '../main/look'
 import type {
   AgentDelivery,
   AgentView,
+  AgentWork,
   MonitorView,
   Attachment,
   DesktopResult,
@@ -459,6 +460,8 @@ const api = {
       ipcRenderer.invoke(IPC.agentsStart, { chatId, messageId, text }),
     list: (): Promise<{ agents: AgentView[]; monitors: MonitorView[] }> => ipcRenderer.invoke(IPC.agentsList),
     stop: (id: string): Promise<void> => ipcRenderer.invoke(IPC.agentsStop, id),
+    /** Everything it has done so far, for its card's "Show its work". */
+    work: (id: string): Promise<AgentWork | null> => ipcRenderer.invoke(IPC.agentsWork, id),
     /** Reports waiting for a chat, and the panel saying it handed one over. */
     pending: (chatId: string): Promise<AgentDelivery[]> => ipcRenderer.invoke(IPC.agentsPending, chatId),
     delivered: (id: string): Promise<void> => ipcRenderer.invoke(IPC.agentsDelivered, id),

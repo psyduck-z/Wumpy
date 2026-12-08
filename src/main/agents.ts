@@ -32,7 +32,7 @@ import {
 } from '@shared/agents'
 import { codeIn, LANG_NAME, type CodeLang } from '@shared/codecheck'
 import { parseReview } from '@shared/reflect'
-import type { AgentDelivery, AgentView, MonitorView } from '@shared/types'
+import type { AgentDelivery, AgentView, AgentWork, MonitorView } from '@shared/types'
 import type { WireMessage } from '@shared/cloud'
 
 /**
@@ -87,7 +87,7 @@ export interface AgentDeps {
     model: string,
     messages: WireMessage[],
     key: number,
-    opts: { numPredict: number; timeoutMs: number; signal?: AbortSignal }
+    opts: { numPredict: number; timeoutMs: number; signal?: AbortSignal; onText?: (soFar: string) => void }
   ): Promise<TurnResult>
   world(): Omit<AgentWorld, 'steps'>
   /** Runs a command if the approval mode runs it without a click. */
@@ -131,6 +131,10 @@ interface Agent extends AgentView {
   tooLong?: number
   /** The agent before it whose build never worked, that it tries again. */
   follows?: string
+  /** Its conversation so far, for "Show its work" (transcript). */
+  log?: WireMessage[]
+  /** The reply streaming in now. */
+  writing?: string
 }
 
 interface Monitor extends MonitorView {
@@ -368,6 +372,28 @@ export class Agents {
     return out
   }
 
+  /**
+   * Everything an agent has done, for its card's "Show its work": its brief,
+   * each reply, what Wumpy said back, and the reply streaming in now. Asked
+   * for by the card while it is open, not sent with every change: a reply
+   * can be a whole game.
+   */
+  transcript(id: string): AgentWork | null {
+    const agent = this.agents.find((a) => a.id === id)
+    if (!agent) return null
+    const textOf = (c: WireMessage['content']): string =>
+      typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => ('text' in p && typeof p.text === 'string' ? p.text : '[a picture]')).join('\n') : ''
+    const cut = (t: string): string => (t.length > 40_000 ? `${t.slice(0, 20_000)}\n\n[... ${t.length - 40_000} characters ...]\n\n${t.slice(-20_000)}` : t)
+    const entries: AgentWork['entries'] = []
+    for (const [i, m] of (agent.log ?? []).entries()) {
+      if (m.role === 'system') continue
+      const text = textOf(m.content).trim()
+      if (!text) continue
+      entries.push({ who: i === 1 ? 'brief' : m.role === 'assistant' ? 'agent' : 'wumpy', text: cut(text) })
+    }
+    return { entries, writing: cut(agent.writing ?? ''), live: !ended(agent) }
+  }
+
   stop(id: string): void {
     const agent = this.agents.find((a) => a.id === id)
     if (!agent || ended(agent)) return
@@ -422,6 +448,7 @@ export class Agents {
       { role: 'system', content: agentPrompt({ ...world, steps: AGENT_STEPS, building: isBuild(agent.brief) }) },
       { role: 'user', content: briefNotes(agent.brief) }
     ]
+    agent.log = messages
     let used = 0
     /** Commands asked for while building a web page, answered without running (see isPageBuild). */
     let pageRuns = 0
@@ -1026,7 +1053,15 @@ export class Agents {
    */
   private async guarded(agent: Agent, messages: WireMessage[], numPredict: number): Promise<TurnResult> {
     const started = Date.now()
-    const turn = this.deps.turn(agent.model, messages, agent.heldKey!, { numPredict, timeoutMs: TURN_TIMEOUT_MS, signal: agent.controller.signal })
+    agent.writing = ''
+    const turn = this.deps.turn(agent.model, messages, agent.heldKey!, {
+      numPredict,
+      timeoutMs: TURN_TIMEOUT_MS,
+      signal: agent.controller.signal,
+      onText: (soFar) => {
+        agent.writing = soFar
+      }
+    })
     let timer: ReturnType<typeof setTimeout> | undefined
     const watchdog = new Promise<TurnResult>((resolve) => {
       timer = setTimeout(
@@ -1036,6 +1071,7 @@ export class Agents {
     })
     const r = await Promise.race([turn, watchdog])
     clearTimeout(timer)
+    agent.writing = ''
     const took = Date.now() - started
     if (took > 120_000) this.deps.log(`[agents] ${agent.number}'s turn took ${Math.round(took / 1000)}s (${r.completionTokens} tokens out${r.error ? `, ${r.error}` : ''})`)
     return r

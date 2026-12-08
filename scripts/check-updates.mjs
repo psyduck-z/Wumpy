@@ -102,9 +102,16 @@ rmSync(dir, { recursive: true, force: true })
 {
   const up = read('src/main/updater.ts')
   check('a release not out yet is waited for, not given up on', /update-not-available'[\s\S]{0,200}if \(asked\) notOutYet\(\)/.test(up))
-  check('a download asked for restarts now, not after ten quiet minutes', /update-downloaded'[\s\S]{0,300}if \(asked\) void tryAsked\(\)/.test(up))
+  check('a download asked for restarts now, not after ten quiet minutes', /update-downloaded'[\s\S]{0,700}if \(asked\) void tryAsked\(\)/.test(up))
   check('never in the middle of an answer', /if \(deps\.answering\?\.\(\)\) return again\(30_000\)/.test(up))
   check('for up to 45 minutes, every 2', /const ASKED_FOR_MS = 45 \* 60_000/.test(up) && /const ASKED_AGAIN_MS = 2 \* 60_000/.test(up))
+  /* "Always update to the latest version, don't just update step by step." */
+  check('still looked for while one waits, so a newer one replaces it', /state\.stage === 'downloading' \|\| state\.stage === 'checking'\) return/.test(up) && !/state\.stage === 'downloading' \|\| state\.stage === 'ready'\) return/.test(up))
+  check('the one waiting, found again, is not downloaded again', /if \(state\.stage === 'ready' && info\.version === state\.next\) return/.test(up))
+  check('Update pressed: one more look first, and the newest is what restarts', /if \(!\(await stillNewest\(\)\)\) \{\s+restartWhenReady = /.test(up) && /if \(restartWhenReady\) \{[\s\S]{0,200}d\.restart\(/.test(up))
+  check('so too when another device asks, and when it installs while idle', /if \(!\(await stillNewest\(\)\)\) return again\(/.test(up) && /void stillNewest\(\)\.then\(\(newest\) =>/.test(up))
+  const V = await import('data:text/javascript,' + encodeURIComponent(up.match(/export function newerVersion[\s\S]*?\n\}/)[0].replace(/: string/g, '').replace('): boolean', ')')))
+  check('0.1.136 is newer than 0.1.135, and 0.1.135 than 0.1.99', JSON.stringify([V.newerVersion('0.1.136', '0.1.135'), V.newerVersion('0.1.135', '0.1.99'), V.newerVersion('0.1.135', '0.1.135'), V.newerVersion('0.1.134', '0.1.135')]) === '[true,true,false,false]')
   check('the asked device is told which build', /updateWhenAsked\(want, /.test(read('src/main/index.ts')))
 }
 

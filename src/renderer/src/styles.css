@@ -3916,6 +3916,40 @@ input.field {
   border-top: 1px solid rgb(var(--border));
 }
 
+/* "Show its work": the agent's conversation, newest at the bottom. */
+.cmd-body.agent-work {
+  max-height: 420px;
+  white-space: normal;
+}
+
+.agent-work-entry + .agent-work-entry {
+  margin-top: 10px;
+}
+
+.agent-work-who {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgb(var(--muted));
+  margin-bottom: 3px;
+}
+
+.agent-work-entry pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.agent-work-entry.is-wumpy pre {
+  color: rgb(var(--muted));
+}
+
+.agent-work-entry.is-live .agent-work-who {
+  color: rgb(var(--accent, var(--muted)));
+}
+
 /* A monitor: one quiet line, since it does nothing but wait. */
 .agent-monitor {
   display: flex;
