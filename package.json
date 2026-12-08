@@ -95,7 +95,7 @@
     "check:agents": "node scripts/check-agents.mjs",
     "check:voiceprint": "node scripts/check-voiceprint.mjs",
     "check:sent": "node scripts/check-sent.mjs",
-    "package:linux": "node scripts/build-linux-helper.mjs && node scripts/gen-skills.mjs && electron-vite build && electron-builder --linux dir",
+    "package:linux": "node scripts/build-linux-helper.mjs && node scripts/gen-skills.mjs && electron-vite build && electron-builder --linux dir -c.extraMetadata.version=$(node scripts/build-number.mjs)",
     "install:linux": "npm run package:linux && node scripts/install-linux.mjs"
   },
   "dependencies": {
