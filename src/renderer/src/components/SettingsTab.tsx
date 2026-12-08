@@ -488,7 +488,7 @@ export function SettingsTab({
           <Toggle on={settings.localQuick ?? true} label="Quick replies on local models" onChange={toggle('localQuick')} />
         </Row>
         {!ON_LINUX && (
-          <Row what="Use graphics for local models" sub="trial: Ollama uses this computer's built-in graphics as well as the processor, and is restarted to do it. Off puts it back as it was">
+          <Row what="Use graphics for local models" sub="Ollama uses this computer's built-in graphics as well as the processor (writing went from 9 to 9.6-12 words a second on an E14). Turning it off or on restarts Ollama">
             <Toggle on={settings.localGpu ?? true} label="Use graphics for local models" onChange={toggle('localGpu')} />
           </Row>
         )}

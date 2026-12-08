@@ -88,7 +88,7 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   leanPrompt: false,
   // See WumpySettings.localQuick.
   localQuick: true,
-  // See WumpySettings.localGpu. On for the trial.
+  // See WumpySettings.localGpu. On: measured faster on an E14 Gen 6.
   localGpu: true,
 
   /* False so an existing settings file is migrated once; a fresh install

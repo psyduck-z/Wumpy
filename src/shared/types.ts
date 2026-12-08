@@ -707,8 +707,9 @@ export interface WumpySettings {
   localQuick: boolean
   /**
    * Windows: Ollama told to use the laptop's built-in graphics, and restarted
-   * so it does (main/ollamagpu.ts). A trial: "if the tokens per second is
-   * faster we'll go with that, if not go back" - off takes the settings away.
+   * so it does (main/ollamagpu.ts). Tried as "if the tokens per second is
+   * faster we'll go with that": 9 to 9.6-12 a second on an E14 Gen 6, so on.
+   * Off takes the settings away again.
    */
   localGpu: boolean
   /**

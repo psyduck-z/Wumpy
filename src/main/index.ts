@@ -868,7 +868,7 @@ async function useGraphics(): Promise<void> {
     IPC.syncNote,
     on
       ? 'Restarted Ollama so it can use this computer\'s graphics. The model is loading again; Wumpy says here how much of it went on the graphics.'
-      : 'Restarted Ollama on the processor only, as it was before the trial.'
+      : 'Restarted Ollama on the processor only.'
   )
   for (let i = 0; i < 30 && !localUp.has('ollama'); i++) {
     await new Promise((r) => setTimeout(r, 1000))
