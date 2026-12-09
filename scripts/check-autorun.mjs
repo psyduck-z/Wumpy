@@ -24,7 +24,7 @@ await build({
   outfile: out,
   logLevel: 'error'
 })
-const { autoRunEligible, AUTO_RUN_LIMIT } = await import(pathToFileURL(out).href)
+const { autoRunEligible, AUTO_RUN_LIMIT, ACCEPT_ALL_REPEATS } = await import(pathToFileURL(out).href)
 
 const DELETE = 'Remove-Item -Path "C:\\Users\\zecha\\Music\\test.txt" -Force'
 
@@ -58,8 +58,15 @@ const CASES = [
   ['empty command', { command: '   ', ranCommands: [], autoRuns: 0 }, false],
   // Accept-all has no cap ("make allow all literally allow everything")...
   ['accept-all, past the cap', { command: 'git log', ranCommands: [], autoRuns: AUTO_RUN_LIMIT + 40, unlimited: true }, true],
-  // ...but the same command again is still the model stuck.
-  ['accept-all, a repeat', { command: 'git log', ranCommands: ['git log'], autoRuns: 1, unlimited: true }, false]
+  // ...and runs a command again - run it, fix it, run it again - "make sure
+  // that accept all ACCEPTS EVERYTHING"...
+  ['accept-all, a repeat', { command: 'git log', ranCommands: ['git log'], autoRuns: 1, unlimited: true }, true],
+  // ...but not for ever: the same one past the limit is the model stuck.
+  [
+    'accept-all, repeated to the limit',
+    { command: 'git log', ranCommands: Array(ACCEPT_ALL_REPEATS).fill('git log'), autoRuns: ACCEPT_ALL_REPEATS, unlimited: true },
+    false
+  ]
 ]
 
 let failed = 0
@@ -93,8 +100,23 @@ console.log(
     (loopOk ? '' : ' (expected 1x)')
 )
 
+/* The same runaway on accept-all: it ends too, a few runs later. */
+const allRan = []
+let allCount = 0
+for (let turn = 0; turn < 20; turn++) {
+  if (!autoRunEligible({ command: DELETE, ranCommands: allRan, autoRuns: allCount, unlimited: true })) break
+  allCount++
+  allRan.push(DELETE)
+}
+const allOk = allCount === ACCEPT_ALL_REPEATS
+if (!allOk) failed++
+console.log(
+  `${allOk ? 'ok  ' : 'FAIL'} on accept-all, the same command proposed 20 times runs ${allCount}x` +
+    (allOk ? '' : ` (expected ${ACCEPT_ALL_REPEATS}x)`)
+)
+
 rmSync(out, { force: true })
 
-const total = CASES.length + 1
+const total = CASES.length + 2
 console.log(`\n${total - failed}/${total} unattended-run checks correct`)
 process.exit(failed === 0 ? 0 : 1)

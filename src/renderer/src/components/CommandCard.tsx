@@ -110,7 +110,7 @@ export function CommandCard({
   messageId?: string
   onRun(command: string, shell: ShellKind, runId?: string): Promise<ShellResult | null>
   /** `unattended` is false when a person pressed Run, which resets nothing. */
-  onResult(result: ShellResult, unattended: boolean): void
+  onResult(result: ShellResult, unattended: boolean, messageId?: string): void
 }): React.JSX.Element {
   const parsed = splitReason(raw)
   const command = parsed.command
@@ -357,7 +357,7 @@ export function CommandCard({
     rememberOutcome(ranKey, res)
     setResult(res)
     setState('done')
-    onResult(res, byItself)
+    onResult(res, byItself, messageId)
   }
 
   const failed = result !== null && result.exitCode !== 0

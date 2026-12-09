@@ -130,5 +130,23 @@ check('main maps settings to that shape', /function promptShape/.test(main), tru
  */
 console.log(`\n     close rule: ${close.length} chars, about ${Math.round(close.length / 4.01)} tokens`)
 
+/*
+ * "Make sure that accept all ACCEPTS EVERYTHING" - the fourth time. What was
+ * still stopping: a second command in the same reply waited for a click, an
+ * agent refused anything near a key file, and the write card refused
+ * anywhere outside home (pinned in check-writefile).
+ */
+{
+  const app = readFileSync('src/renderer/src/App.tsx', 'utf8')
+  const claim = app.slice(app.indexOf('const claimAutoRun'), app.indexOf('const claimAutoRun') + 1600)
+  check('accept-all runs every command in a reply, not just one', /messageId && !all && ranByMessage/.test(claim), true)
+  check('in the order they were written, one after another', /runChains\.current\.get\(messageId\)/.test(app), true)
+  check('and their results go back as one turn', /function sendHeld/.test(app), true)
+  const md = readFileSync('src/renderer/src/components/Markdown.tsx', 'utf8')
+  check('a second command in a reply stays a command on accept-all', /linkMode === 'all'\s*\?\s*looseFences/.test(md), true)
+  const agentRun = main.slice(main.indexOf('run: async (command, shell) => {\n      const verdict = judge'), main.indexOf("journal.add(\n        'command',"))
+  check('an agent on accept-all may touch secrets, like the chat', /touchesSecrets\(command\) && settings\.get\('approvalMode'\) !== 'all'/.test(agentRun), true)
+}
+
 console.log(`${count - failed}/${count} checks passed`)
 if (failed) process.exit(1)

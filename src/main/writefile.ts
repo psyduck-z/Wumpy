@@ -15,13 +15,14 @@ import type { WriteResult } from '@shared/types'
  * UTF-8 with no BOM, because the whole point of this path is that a `$`, a
  * backtick or a brace in someone's script reaches the disk as itself.
  */
-export function writeProposedFile(rawPath: string, content: string, cwd: string): WriteResult {
+export function writeProposedFile(rawPath: string, content: string, cwd: string, anywhere = false): WriteResult {
   const home = homedir()
   const check = checkWritePath(rawPath, {
     home,
     cwd: cwd || home,
     resolve,
-    separator: sep
+    separator: sep,
+    anywhere
   })
 
   if (!check.ok) {
@@ -68,7 +69,8 @@ export function writeProposedFile(rawPath: string, content: string, cwd: string)
   }
 
   try {
-    // Only the parent, and only inside the folder already vetted above.
+    // Only the parent, and only inside the folder already vetted above (or
+    // anywhere at all, on accept-all).
     mkdirSync(dirname(check.path), { recursive: true })
     writeFileSync(check.path, content, { encoding: 'utf8' })
   } catch (err) {
@@ -88,7 +90,8 @@ export function writeProposedFile(rawPath: string, content: string, cwd: string)
 /** Describes a destination without writing anything, for the card. */
 export function inspectWriteTarget(
   rawPath: string,
-  cwd: string
+  cwd: string,
+  anywhere = false
 ): {
   ok: boolean
   path: string
@@ -96,7 +99,7 @@ export function inspectWriteTarget(
   exists: boolean
 } {
   const home = homedir()
-  const check = checkWritePath(rawPath, { home, cwd: cwd || home, resolve, separator: sep })
+  const check = checkWritePath(rawPath, { home, cwd: cwd || home, resolve, separator: sep, anywhere })
   let exists = false
   try {
     exists = check.ok && existsSync(check.path)

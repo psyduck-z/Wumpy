@@ -74,7 +74,7 @@ export const Message = memo(function Message({
   onGrow?: () => void
   /** Supplied only when Wumpy may propose commands. */
   onRunCommand?: (command: string, shell: ShellKind, runId?: string) => Promise<ShellResult | null>
-  onCommandResult?: (result: ShellResult, unattended: boolean) => void
+  onCommandResult?: (result: ShellResult, unattended: boolean, messageId?: string) => void
   /** Called when the user picks an option from a question the model asked. */
   onAnswer?: (messageId: string, option: string) => void
   /** Supplied when Wumpy may search the web. */

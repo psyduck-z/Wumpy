@@ -180,6 +180,22 @@ for (const [what, path] of [
   check(`${what} refusal explains itself`, Boolean(where(path).why), true)
 }
 
+/*
+ * Accept-all: "make sure that accept all ACCEPTS EVERYTHING". A command could
+ * already write to every one of these on accept-all; the card refusing them
+ * was the mode stopping after all. What makes a path not a path still does.
+ */
+const anywhere = (p) => W.checkWritePath(p, { ...env, anywhere: true })
+check('accept-all: outside home', anywhere('C:\\Users\\someone-else\\a.py').ok, true)
+check('accept-all: Program Files', anywhere('C:\\Program Files\\x\\a.exe').ok, true)
+check('accept-all: Startup', anywhere('~/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/x.bat').ok, true)
+check('accept-all: ssh keys', anywhere('~/.ssh/authorized_keys').ok, true)
+check('accept-all: a network share', anywhere('\\\\server\\share\\a.py').ok, true)
+check('accept-all: still not a wildcard', anywhere('~/Downloads/*.py').ok, false)
+check('accept-all: still not a placeholder', anywhere('<the path>').ok, false)
+check('accept-all: still not a device name', anywhere('~/Downloads/CON').ok, false)
+check('accept-all: still needs a file name', anywhere('~/Downloads/..').ok, false)
+
 /* ------------------------------------------------------------------ the wiring */
 
 const main = readFileSync('src/main/writefile.ts', 'utf8')
@@ -188,6 +204,16 @@ check('and refuses rather than trusting the caller', /if \(!check\.ok\)/.test(ma
 check('the size ceiling is enforced', /MAX_BYTES/.test(main), true)
 // A file written as UTF-16 or with a BOM is not what a Python interpreter wants.
 check('written as plain utf-8', /'utf8'/.test(main), true)
+{
+  const index = readFileSync('src/main/index.ts', 'utf8')
+  check(
+    'the write and its check both go anywhere on accept-all',
+    (index.match(/(writeProposedFile|inspectWriteTarget)\(req\.path|inspectWriteTarget\(path[^\n]*approvalMode'\) === 'all'\)/g) ?? []).length >= 1 &&
+      /writeProposedFile\(req\.path[^\n]*approvalMode'\) === 'all'\)/.test(index) &&
+      /inspectWriteTarget\(path[^\n]*approvalMode'\) === 'all'\)/.test(index),
+    true
+  )
+}
 
 /* ------------------------------ a refusal that can be acted on ----------- */
 

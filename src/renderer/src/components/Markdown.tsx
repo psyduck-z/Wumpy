@@ -459,7 +459,7 @@ export interface MarkdownProps {
     provider: string,
     error?: string
   ) => void
-  onCommandResult?: (result: ShellResult, unattended: boolean) => void
+  onCommandResult?: (result: ShellResult, unattended: boolean, messageId?: string) => void
   /** Supplied for assistant turns that may create files. */
   onWriteFile?: (path: string, content: string) => Promise<WriteResult>
   onCheckWrite?: (path: string, content?: string) => Promise<WriteTarget>
@@ -793,7 +793,16 @@ export const Markdown = memo(function Markdown({
       {/* Loose fences are promoted first, then the one-button rule applies
           to whatever that produced - in that order, or a promoted fence
           would be the second runnable block and get demoted again. */}
-      {withoutRetypedCode(onRunCommand ? keepFirstRunnable(looseFences ? normaliseFences(text) : text) : text)}
+      {/* Except on accept-all, where every command in the reply stays a
+          command and they run in order: "make sure that accept all ACCEPTS
+          EVERYTHING". One decision at a time is for the modes that ask. */}
+      {withoutRetypedCode(
+        onRunCommand
+          ? linkMode === 'all'
+            ? looseFences ? normaliseFences(text) : text
+            : keepFirstRunnable(looseFences ? normaliseFences(text) : text)
+          : text
+      )}
     </ReactMarkdown>
   )
 })

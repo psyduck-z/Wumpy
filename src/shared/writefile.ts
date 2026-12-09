@@ -157,6 +157,14 @@ export function checkWritePath(
     cwd: string
     resolve(...parts: string[]): string
     separator: string
+    /**
+     * Accept-all: no home-folder fence and no forbidden places. "Make sure
+     * that accept all ACCEPTS EVERYTHING" - a command could already write to
+     * any of these on accept-all, so refusing the write card there only made
+     * the model reach for a command with worse quoting. What stays is what
+     * makes a path not a path: blank, a placeholder, a wildcard, no name.
+     */
+    anywhere?: boolean
   }
 ): WriteCheck {
   const text = (raw ?? '').trim()
@@ -179,7 +187,7 @@ export function checkWritePath(
     .replace(/\$\{HOME\}/g, env.home)
 
   // A UNC path reaches another machine, which is not what "write a file" means.
-  if (/^\\\\/.test(expanded)) {
+  if (!env.anywhere && /^\\\\/.test(expanded)) {
     return { ok: false, path: '', why: 'That is a network path, not a file on this PC.' }
   }
 
@@ -205,6 +213,8 @@ export function checkWritePath(
     // and not somewhere a file can be written.
     return { ok: false, path: absolute, why: 'That path has no file name on the end.' }
   }
+  if (env.anywhere) return { ok: true, path: absolute, why: null }
+
   const inside = absolute.toLowerCase().startsWith(home.toLowerCase() + env.separator)
   if (!inside) {
     return {

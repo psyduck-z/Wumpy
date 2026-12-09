@@ -1417,6 +1417,12 @@ function namedControls(shot: Attachment): string[] {
   const ranCommandsRef = useRef<string[]>([])
   /** One unattended run per assistant message, whatever it proposes. */
   const ranByMessage = useRef(new Set<string>())
+  /** Accept-all runs, by the card's run key, to the message they came from. */
+  const queuedRuns = useRef(new Map<string, string>())
+  /** Each message's chain of accept-all runs, so they go one at a time. */
+  const runChains = useRef(new Map<string, Promise<unknown>>())
+  /** Each message's accept-all results, held until its last run is back. */
+  const heldReports = useRef(new Map<string, { pending: number; reports: string[]; commands: string[] }>())
 
   /**
    * Asks for permission to run unattended and takes it in the same breath.
@@ -1426,15 +1432,27 @@ function namedControls(shot: Attachment): string[] {
    * asked twice.
    */
   const claimAutoRun = useCallback((command: string, messageId: string): boolean => {
-    if (messageId && ranByMessage.current.has(messageId)) return false
+    const all = acceptAllRef.current
+    /* One per message, except on accept-all: "make sure that accept all
+       ACCEPTS EVERYTHING", and a reply with two commands in it left the
+       second one waiting for a click. They run one after another instead,
+       in the order they were written - see runShellCommand - and their
+       results go back together - see onCommandResult. */
+    if (messageId && !all && ranByMessage.current.has(messageId)) return false
     const ok = autoRunEligible({
       command,
       ranCommands: ranCommandsRef.current,
       autoRuns: autoRunsRef.current,
-      unlimited: acceptAllRef.current
+      unlimited: all
     })
     if (!ok) return false
     if (messageId) ranByMessage.current.add(messageId)
+    if (messageId && all) {
+      queuedRuns.current.set(`run:${messageId}:${command}`, messageId)
+      const held = heldReports.current.get(messageId) ?? { pending: 0, reports: [], commands: [] }
+      held.pending += 1
+      heldReports.current.set(messageId, held)
+    }
     ranCommandsRef.current.push(command.trim())
     autoRunsRef.current += 1
     setAutoRuns(autoRunsRef.current)
@@ -1453,11 +1471,19 @@ function namedControls(shot: Attachment): string[] {
     if (streamingId) generated.current.add(streamingId)
   }, [streamingId])
 
-  const runShellCommand = useCallback(
-    (command: string, shellKind: ShellKind, runId?: string) =>
-      window.wumpy.shell.run({ command, shell: shellKind, runId }),
-    []
-  )
+  const runShellCommand = useCallback((command: string, shellKind: ShellKind, runId?: string) => {
+    const go = (): ReturnType<typeof window.wumpy.shell.run> => window.wumpy.shell.run({ command, shell: shellKind, runId })
+    /* Accept-all runs from one message wait for the one before: the second
+       command is usually written to follow the first (make the folder, then
+       work in it), and both at once would race. */
+    const messageId = runId ? queuedRuns.current.get(runId) : undefined
+    if (!messageId) return go()
+    queuedRuns.current.delete(runId!)
+    const before = runChains.current.get(messageId) ?? Promise.resolve()
+    const mine = before.then(go, go)
+    runChains.current.set(messageId, mine.catch(() => undefined))
+    return mine
+  }, [])
 
   /**
    * Hands a command's output back to the model so it can carry on.
@@ -1466,7 +1492,11 @@ function namedControls(shot: Attachment): string[] {
    * outweigh the whole conversation, and on a 2-8k context window that would
    * push the actual question out of scope.
    */
-  const onCommandResult = useCallback(async (result: ShellResult, unattended: boolean) => {
+  const onCommandResult = useCallback(async (result: ShellResult, unattended: boolean, messageId?: string) => {
+    /* Counted down first, before anything awaits, so a later result from the
+       same message knows whether it is the last. */
+    const held = unattended && messageId ? heldReports.current.get(messageId) : undefined
+    if (held) held.pending -= 1
     // Recorded by the code that ran it, before anything is interpreted. The
     // model is never asked to remember whether it acted.
     record('command', result.command)
@@ -1494,10 +1524,18 @@ function namedControls(shot: Attachment): string[] {
        one. Both kinds collapse on a repeat; see shared/notify.ts. */
     if (feedback.kind === 'notice') {
       chatRef.current.notice(feedback.text)
+      if (held && held.pending <= 0 && held.reports.length) sendHeld(messageId!, held)
+      else if (held && held.pending <= 0) heldReports.current.delete(messageId!)
       return
     }
     chatRef.current.notify(ranLine(result))
     const report = feedback.text
+    if (held) {
+      held.reports.push(report)
+      held.commands.push(result.command)
+      if (held.pending <= 0) sendHeld(messageId!, held)
+      return
+    }
 
     /*
      * Sent as a user turn because that is the role the model expects a tool
@@ -1517,6 +1555,21 @@ function namedControls(shot: Attachment): string[] {
       )
     }
   }, [makeRoom])
+
+  /**
+   * One message's accept-all results, as one turn.
+   *
+   * Each one alone would have been a turn of its own, and the second arrives
+   * while the model is already answering the first - which used to make it a
+   * bare notice the model never replied to.
+   */
+  function sendHeld(messageId: string, held: { reports: string[]; commands: string[] }): void {
+    heldReports.current.delete(messageId)
+    runChains.current.delete(messageId)
+    const report = held.reports.join('\n\n')
+    const label = `Ran: ${held.commands.map((c) => `\`${c}\``).join(', ')}`
+    if (!chatRef.current.send(report, label, undefined, true)) chatRef.current.notice(report)
+  }
 
   /* --------------------------------------------------- autosave + compaction */
 

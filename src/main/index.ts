@@ -2073,7 +2073,7 @@ function registerIpc(): void {
         error: 'Commands are turned off.'
       }
     }
-    const result = writeProposedFile(req.path, req.content, settings.get('shellCwd') || homedir())
+    const result = writeProposedFile(req.path, req.content, settings.get('shellCwd') || homedir(), settings.get('approvalMode') === 'all')
     /* Where it landed, not where it was asked for: the two differ whenever a
        relative path was resolved, and the resolved one is the file that now
        exists. Only on success - a refused write left nothing behind. */
@@ -2122,7 +2122,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.writeCheck, async (_e, path: string, content?: string) => {
-    const target = await inspectWriteTarget(path, settings.get('shellCwd') || homedir())
+    const target = await inspectWriteTarget(path, settings.get('shellCwd') || homedir(), settings.get('approvalMode') === 'all')
     /* Already there, word for word: a card re-drawn after a restart says
        saved, instead of offering to replace the file with itself. */
     if (typeof content !== 'string' || !target.ok || !target.exists) return target
@@ -3109,9 +3109,11 @@ function registerIpc(): void {
     }),
     run: async (command, shell) => {
       const verdict = judge(command, shell)
-      /* Out of sight, an agent reads nothing that holds a secret - whatever
-         the mode; accept-all turns the risk check off, not this. */
-      if (touchesSecrets(command)) {
+      /* Out of sight, an agent reads nothing that holds a secret - except on
+         accept-all, where the chat already would: "make sure that accept all
+         ACCEPTS EVERYTHING". Keeping this one back was the agent stopping
+         where the chat did not, which is the mode asking after all. */
+      if (touchesSecrets(command) && settings.get('approvalMode') !== 'all') {
         return { ran: false, ok: false, output: 'NOT RUN: agents do not read keys, passwords or credentials.' }
       }
       if (!settings.get('shellEnabled') || !verdict.allowed) {
