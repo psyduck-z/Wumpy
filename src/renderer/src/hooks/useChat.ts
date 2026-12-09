@@ -18,6 +18,9 @@ import {
 let counter = 0
 export const nextId = (): string => `m${Date.now().toString(36)}${(counter++).toString(36)}`
 
+/** How often a streaming reply is drawn at most. See `undrawn` in useChat. */
+export const DRAW_EVERY_MS = 100
+
 /** Live and last-turn numbers for the status bar. */
 export interface ChatStats {
   /** Tokens/sec for the most recent completed answer. */
@@ -198,22 +201,78 @@ export function useChat(): ChatState {
     )
   }, [])
 
+  /**
+   * Tokens not yet drawn, for at most DRAW_EVERY_MS.
+   *
+   * Every token used to be a render of the whole reply - parsed as Markdown
+   * from the top, every card in it looked at again - so a cloud model
+   * streaming eighty small pieces a second redrew the answer eighty times a
+   * second, and a long answer cost more per token than a short one. Ten
+   * draws a second reads as smooth; the rest was CPU. Asked for: "make
+   * Wumpy less CPU eating".
+   *
+   * Kept against the message it belongs to, not whichever is active when
+   * the timer fires, so a stop or a new turn in between cannot move the
+   * tail of one answer into the next.
+   */
+  const undrawn = useRef<{ target: string | null; content: string; thinking: string; tokens: number; timer: number | null; last: number }>({
+    target: null,
+    content: '',
+    thinking: '',
+    tokens: 0,
+    timer: null,
+    last: 0
+  })
+  /** Draws whatever is waiting, now. Returns the text it drew. */
+  const drawUndrawn = useCallback((): string => {
+    const u = undrawn.current
+    if (u.timer !== null) {
+      window.clearTimeout(u.timer)
+      u.timer = null
+    }
+    u.last = Date.now()
+    const { target, content, thinking, tokens } = u
+    u.content = ''
+    u.thinking = ''
+    u.tokens = 0
+    if (!target || (!content && !thinking && !tokens)) return ''
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === target
+          ? {
+              ...m,
+              content: content ? m.content + content : m.content,
+              thinking: thinking ? (m.thinking ?? '') + thinking : m.thinking
+            }
+          : m
+      )
+    )
+    // Ollama streams one message per token, so counting them is exact.
+    if (tokens) setStats((s) => ({ ...s, liveTokens: s.liveTokens + tokens }))
+    return content
+  }, [])
+
   useEffect(() => {
     const offDelta = window.wumpy.chat.onDelta((d) => {
       if (d.requestId !== activeRequest.current) return
       if (written.current.id !== d.requestId) written.current = { id: d.requestId, text: '' }
       if (d.content) written.current.text += d.content
-      patchActive((m) => ({
-        ...m,
-        content: d.content ? m.content + d.content : m.content,
-        thinking: d.thinking ? (m.thinking ?? '') + d.thinking : m.thinking
-      }))
-      // Ollama streams one message per token, so counting them is exact.
-      setStats((s) => ({ ...s, liveTokens: s.liveTokens + 1 }))
+      const u = undrawn.current
+      if (u.target !== activeMessage.current) drawUndrawn()
+      u.target = activeMessage.current
+      if (d.content) u.content += d.content
+      if (d.thinking) u.thinking += d.thinking
+      u.tokens += 1
+      const since = Date.now() - u.last
+      /* The first token of a reply goes at once: that is the moment the
+         wait ends, and the one place a tenth of a second would be felt. */
+      if (since >= DRAW_EVERY_MS) drawUndrawn()
+      else if (u.timer === null) u.timer = window.setTimeout(drawUndrawn, DRAW_EVERY_MS - since)
     })
 
     const offDone = window.wumpy.chat.onDone((d) => {
       if (d.requestId !== activeRequest.current) return
+      drawUndrawn()
       /* What the answer asked to be kept: a line for their notes, a skill.
          Saved once, here, when it is finished - never from a chat reopened
          later - and each one said, so nothing is kept behind their back. */
@@ -254,6 +313,7 @@ export function useChat(): ChatState {
 
     const offError = window.wumpy.chat.onError((d) => {
       if (d.requestId !== activeRequest.current) return
+      drawUndrawn()
       patchActive((m) => ({ ...m, error: d.message }))
       startedAt.current = null
       activeRequest.current = null
@@ -268,7 +328,7 @@ export function useChat(): ChatState {
       offDone()
       offError()
     }
-  }, [patchActive])
+  }, [patchActive, drawUndrawn])
 
   const send = useCallback(
     (
@@ -601,13 +661,17 @@ export function useChat(): ChatState {
     if (!activeRequest.current) return null
     window.wumpy.chat.abort(activeRequest.current)
     activeRequest.current = null
+    /* Queued ahead of the removals below, and counted: the last tenth of a
+       second of the answer is still part of the answer. */
+    const tail = drawUndrawn()
 
     const answerId = activeMessage.current
     const answer = messagesRef.current.find((m) => m.id === answerId)
+    const said = (answer?.content ?? '') + tail
     const early = returnsThePrompt({
       elapsedMs: startedAt.current ? Date.now() - startedAt.current : BAIL_WINDOW_MS,
-      outputChars: (answer?.content ?? '').trim().length,
-      startedBlock: hasBlock(answer?.content ?? '')
+      outputChars: said.trim().length,
+      startedBlock: hasBlock(said)
     })
 
     /* The question that produced it: the user turn immediately before. */

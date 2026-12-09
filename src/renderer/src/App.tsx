@@ -3535,9 +3535,15 @@ function namedControls(shot: Attachment): string[] {
     (line: string): void => {
       const action = parseCommand(line)
       if (!action) return
-      void runCommand(action.kind === 'delete' ? { ...action, confirmed: true } : action, line)
+      void runCommandRef.current(action.kind === 'delete' ? { ...action, confirmed: true } : action, line)
     },
-    [runCommand]
+    /* Through the ref, so this stays one function for the life of the app.
+       runCommand is new on every render, which is every token of a reply,
+       and handing a new function to every message made every message in
+       the chat draw itself again per token: two short earlier answers were
+       redrawn 725 times during one 25-second reply. "Make Wumpy less CPU
+       eating". */
+    []
   )
 
   /**
@@ -3555,9 +3561,10 @@ function namedControls(shot: Attachment): string[] {
   const runNamedCommand = useCallback(
     (command: string): void => {
       const action = parseCommand(command)
-      if (action) void runCommand(action, command)
+      if (action) void runCommandRef.current(action, command)
     },
-    [runCommand]
+    /* Through the ref for the same reason as runApprovedCommand. */
+    []
   )
 
   /**

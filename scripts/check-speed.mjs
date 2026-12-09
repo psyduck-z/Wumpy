@@ -127,5 +127,25 @@ console.log(`ok   no input produces Infinity or NaN`)
   check('with a margin, so a rounding difference is not a split', /task > turn \+ 50/.test(app), true)
 }
 
+/*
+ * CPU while a reply streams: "make Wumpy less CPU eating". Measured on a
+ * cloud-speed stream, 124% of a core before and 7% after.
+ */
+{
+  const app = readFileSync('src/renderer/src/App.tsx', 'utf8')
+  const chat = readFileSync('src/renderer/src/hooks/useChat.ts', 'utf8')
+  /* A function made afresh per render, handed to every message, redrew every
+     message in the chat on every token. */
+  const stable = (name) => {
+    const at = app.indexOf(`const ${name} = useCallback(`)
+    const end = app.indexOf('\n  )\n', at)
+    return at >= 0 && /\[\]\s*$/.test(app.slice(at, end))
+  }
+  check('/command clicks are one function for the life of the app', stable('runNamedCommand'), true)
+  check('approved app commands too', stable('runApprovedCommand'), true)
+  check('a streaming reply is drawn at most every DRAW_EVERY_MS', /export const DRAW_EVERY_MS = \d+/.test(chat) && /window\.setTimeout\(drawUndrawn/.test(chat), true)
+  check('and what is waiting is drawn before a turn ends, fails or is stopped', (chat.match(/drawUndrawn\(\)/g) ?? []).length >= 4, true)
+}
+
 console.log(`${String.fromCharCode(10)}${count - failed}/${count} speed checks correct`)
 process.exit(failed === 0 ? 0 : 1)

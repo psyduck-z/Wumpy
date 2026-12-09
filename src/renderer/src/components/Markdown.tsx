@@ -747,6 +747,7 @@ export const Markdown = memo(function Markdown({
                 fallbackReason={leadIn(text)}
                 complete={settled(fence.code)}
                 canAutoRun={canAutoRun}
+                acceptAll={linkMode === 'all'}
                 messageId={messageId}
                 onRun={onRunCommand!}
                 onResult={onCommandResult ?? (() => {})}

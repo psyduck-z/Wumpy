@@ -143,6 +143,8 @@ console.log(`\n     close rule: ${close.length} chars, about ${Math.round(close.
   check('in the order they were written, one after another', /runChains\.current\.get\(messageId\)/.test(app), true)
   check('and their results go back as one turn', /function sendHeld/.test(app), true)
   const md = readFileSync('src/renderer/src/components/Markdown.tsx', 'utf8')
+  const card = readFileSync('src/renderer/src/components/CommandCard.tsx', 'utf8')
+  check('a fresh command card on accept-all never offers Run', /!\(acceptAll && refused\)/.test(card) && /acceptAll=\{linkMode === 'all'\}/.test(md), true)
   check('a second command in a reply stays a command on accept-all', /linkMode === 'all'\s*\?\s*looseFences/.test(md), true)
   const agentRun = main.slice(main.indexOf('run: async (command, shell) => {\n      const verdict = judge'), main.indexOf("journal.add(\n        'command',"))
   check('an agent on accept-all may touch secrets, like the chat', /touchesSecrets\(command\) && settings\.get\('approvalMode'\) !== 'all'/.test(agentRun), true)

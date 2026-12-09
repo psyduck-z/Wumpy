@@ -5,6 +5,7 @@ import { liveOutput, onLive, forgetLive } from '../live'
 import { runningPhase, tailLines } from '@shared/running'
 import type { ShellKind, ShellResult } from '@shared/types'
 import { arrowNavigate } from '../keyboard'
+import { ACCEPT_ALL_REPEATS } from '../autorun'
 import { KIND_FAMILY } from '../kinds'
 import { KindMark } from './KindMark'
 
@@ -84,6 +85,7 @@ export function CommandCard({
   fallbackReason = null,
   complete = true,
   canAutoRun,
+  acceptAll = false,
   messageId = '',
   onRun,
   onResult
@@ -106,6 +108,12 @@ export function CommandCard({
    * the same command on a loop.
    */
   canAutoRun?: (command: string, messageId: string) => boolean
+  /**
+   * Accept-all is on. A card it will not run by itself - the same command
+   * proposed again past ACCEPT_ALL_REPEATS - says so instead of offering
+   * Run: "while in accept all, it still has the run option".
+   */
+  acceptAll?: boolean
   /** Which message proposed it; one message may run at most one command. */
   messageId?: string
   onRun(command: string, shell: ShellKind, runId?: string): Promise<ShellResult | null>
@@ -226,7 +234,8 @@ export function CommandCard({
     complete &&
     Boolean(command) &&
     !unattended &&
-    !alreadyRan
+    !alreadyRan &&
+    !(acceptAll && refused)
 
   // Only while it is actually waiting, so Ctrl+Enter always means the card the
   // user is looking at.
@@ -406,6 +415,11 @@ export function CommandCard({
           </>
         )}
         {state === 'idle' && alreadyRan && <span className="cmd-status">already run</span>}
+        {state === 'idle' && !alreadyRan && acceptAll && refused && (
+          <span className="cmd-status" title="The same command, proposed again and again, is the model stuck. It runs again after your next message.">
+            not run again: it already ran {ACCEPT_ALL_REPEATS} times
+          </span>
+        )}
         {state === 'idle' && judged && allowed === false && complete && command && (
           <span className="cmd-status">commands are off — /shell on</span>
         )}
