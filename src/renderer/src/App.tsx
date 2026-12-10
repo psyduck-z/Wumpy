@@ -3278,9 +3278,11 @@ function namedControls(shot: Attachment): string[] {
           const how = r.from ? `, copied from ${r.from}` : r.as ? `, as ${r.as} is served it` : ''
           chat.update(
             id,
-            `Saved **${r.title}**${how}: ${r.files.length === 1 ? `\`${r.path}\`` : `${count} in \`${r.path}\``} — [open it](${fileLink(r.page)}).`
+            `Saved **${r.title}**${how}: ${r.folder ? `${count} in \`${r.path}\`` : `\`${r.path}\``}` +
+              (r.cut ? ' — the start of it: the rest is past what Wumpy keeps of one repo.' : '') +
+              (/\.html?$/i.test(r.page) ? ` — [open it](${fileLink(r.page)}).` : '.')
           )
-          tell(`Saved it${r.files.length === 1 ? '' : `, ${count}`}.`)
+          tell(`Saved it${r.folder ? `, ${count}` : ''}.`)
           return
         }
         case 'version': {

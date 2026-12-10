@@ -3,7 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { freeName, outputName, readTarget, rebuildWhy, type ExtractDone } from '@shared/extract'
+import { freeName, githubTarget, outputName, readTarget, rebuildWhy, type ExtractDone } from '@shared/extract'
 import { checkWritePath } from '@shared/writefile'
 import type { Extracted, Posing } from './extract'
 
@@ -65,12 +65,21 @@ export class Extractions {
     const scratch = mkdtempSync(join(tmpdir(), 'wumpy-extract-'))
     try {
       const got = await this.o.fetchSite(req.where, scratch, req.cwd, target.kind === 'url' ? req.as : null)
-      if (!got.ok) return target.kind === 'file' ? fail(got.why ?? 'Could not extract it.') : rebuild(rebuildWhy(target, got.why ?? ''), req.where)
-      const name = outputName(req.name, got.title, got.where)
+      /* A GitHub link that failed is a wrong or private repo, not a page to rebuild. */
+      if (!got.ok) return target.kind === 'file' || (target.kind === 'url' && githubTarget(target.url)) ? fail(got.why ?? 'Could not extract it.') : rebuild(rebuildWhy(target, got.why ?? ''), req.where)
+      const gh = githubTarget(got.where)
+      /* A repo keeps its own name (Spoon-Knife), as cloning it would. */
+      const own = gh && !req.name ? got.title.replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^[.-]+/, '') : ''
+      const name = own || outputName(req.name, got.title, got.where)
       let path: string
       let page: string
-      if (got.files.length === 1) {
-        path = asked || join(dir, freeName(name, '.html', (n) => existsSync(join(dir, n))))
+      let folder = false
+      /* A GitHub repo or folder is a folder, however few files it has; a file from there is a file. */
+      if (gh ? gh.kind === 'file' : got.files.length === 1) {
+        /* A page is called after what it is; a file from GitHub keeps its own name. */
+        const file = got.files[0].path
+        const [base, ext] = file === 'index.html' && !gh ? [name, '.html'] : [req.name ? name : basename(file, extname(file)), extname(file)]
+        path = asked || join(dir, freeName(base, ext, (n) => existsSync(join(dir, n))))
         mkdirSync(dirname(path), { recursive: true })
         copyFileSync(join(scratch, got.files[0].path), path)
         page = path
@@ -78,7 +87,9 @@ export class Extractions {
         path = asked ? join(dir, basename(asked, extname(asked))) : join(dir, freeName(name, '', (n) => existsSync(join(dir, n))))
         mkdirSync(path, { recursive: true })
         cpSync(scratch, path, { recursive: true })
-        page = join(path, 'index.html')
+        folder = true
+        /* A repo with no index.html has no page to open: its folder is what was saved. */
+        page = got.files.some((f) => f.path === 'index.html') ? join(path, 'index.html') : path
       }
       this.remember(page)
       return {
@@ -89,6 +100,8 @@ export class Extractions {
         path,
         page,
         ...(got.from ? { from: got.from } : {}),
+        ...(got.cut ? { cut: true } : {}),
+        ...(folder ? { folder: true } : {}),
         ...(req.as && target.kind === 'url' ? { as: req.as.name } : {})
       }
     } catch (err) {

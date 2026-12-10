@@ -238,10 +238,14 @@ export interface ExtractDone {
   files: SavedFile[]
   /** What was saved: the file, or the folder. */
   path: string
+  /** It is a folder of files, however many. */
+  folder?: boolean
   /** The page to open. */
   page: string
-  /** A browser page: the browser it came from. */
+  /** A browser page: the browser it came from; GitHub for code from there. */
   from?: string
+  /** Too big to keep all of: what was kept is the start of it. */
+  cut?: boolean
   /** The browser it was fetched as, by name. */
   as?: string
   /** Not copied, to be rebuilt: why, where it will go, and the token to save it with. */
@@ -329,4 +333,51 @@ export function freeName(base: string, ext: string, taken: (name: string) => boo
     if (!taken(name)) return name
   }
   return `${base}-${Date.now().toString(36)}${ext}`
+}
+
+/**
+ * A GitHub link, read: "pull code and HTML things and extract them from
+ * GitHub". The whole repo (github.com/owner/repo), one folder of it
+ * (.../tree/<branch>/<path>), or one file (.../blob/<branch>/<path>, or
+ * raw.githubusercontent.com). Its own site (owner.github.io) is a website,
+ * not this. HEAD is the repo's main branch, whatever it is called.
+ */
+export interface GitHubTarget {
+  owner: string
+  repo: string
+  ref: string
+  /** In the repo, without slashes at the ends; '' is all of it. */
+  path: string
+  kind: 'repo' | 'folder' | 'file'
+}
+
+export function githubTarget(url: string): GitHubTarget | null {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return null
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '')
+  const parts = u.pathname
+    .split('/')
+    .filter(Boolean)
+    .map((p) => decodeURIComponent(p))
+  const name = /^[A-Za-z0-9_.-]+$/
+  if (host === 'raw.githubusercontent.com') {
+    const [owner, repo, ref, ...rest] = parts
+    if (!owner || !repo || !ref || !rest.length || !name.test(owner) || !name.test(repo)) return null
+    return { owner, repo, ref, path: rest.join('/'), kind: 'file' }
+  }
+  if (host !== 'github.com') return null
+  const [owner, rawRepo, what, ref, ...rest] = parts
+  if (!owner || !rawRepo || !name.test(owner)) return null
+  const repo = rawRepo.replace(/\.git$/i, '')
+  if (!name.test(repo)) return null
+  /* Not code: their profile pages, settings, issues and the like. */
+  if (/^(settings|orgs|marketplace|features|topics|collections|sponsors|login|about|pricing)$/i.test(owner)) return null
+  if (!what) return { owner, repo, ref: 'HEAD', path: '', kind: 'repo' }
+  if (what === 'tree' && ref) return { owner, repo, ref, path: rest.join('/'), kind: rest.length ? 'folder' : 'repo' }
+  if ((what === 'blob' || what === 'raw') && ref && rest.length) return { owner, repo, ref, path: rest.join('/'), kind: 'file' }
+  return null
 }

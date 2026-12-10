@@ -109,6 +109,70 @@ check('or a wumpy-write one', X.pageIn(`\`\`\`wumpy-write\n# Save it\npath: ~/x.
 check('the biggest whole page, not a fragment', X.pageIn(`\`\`\`html\n<div>part</div>\n\`\`\`\n\`\`\`html\n${whole}\n\`\`\``), whole)
 check('and none when there is none', [X.pageIn('No page here.'), X.pageIn('```html\n<div>a fragment</div>\n```')], ['', ''])
 
+/* "Pull code and HTML things and extract them from GitHub." */
+check('a repo', X.githubTarget('https://github.com/octocat/Hello-World'), { owner: 'octocat', repo: 'Hello-World', ref: 'HEAD', path: '', kind: 'repo' })
+check('typed bare, with .git', X.githubTarget(X.readTarget('github.com/octocat/Hello-World.git').url), { owner: 'octocat', repo: 'Hello-World', ref: 'HEAD', path: '', kind: 'repo' })
+check('one folder of it', X.githubTarget('https://github.com/o/r/tree/main/src/ui'), { owner: 'o', repo: 'r', ref: 'main', path: 'src/ui', kind: 'folder' })
+check('a branch, all of it', X.githubTarget('https://github.com/o/r/tree/dev'), { owner: 'o', repo: 'r', ref: 'dev', path: '', kind: 'repo' })
+check('one file', X.githubTarget('https://github.com/o/r/blob/main/web/index.html'), { owner: 'o', repo: 'r', ref: 'main', path: 'web/index.html', kind: 'file' })
+check('a raw file', X.githubTarget('https://raw.githubusercontent.com/o/r/HEAD/a/b.js'), { owner: 'o', repo: 'r', ref: 'HEAD', path: 'a/b.js', kind: 'file' })
+check('not code: a profile, an issue, a github.io site', [X.githubTarget('https://github.com/octocat'), X.githubTarget('https://github.com/o/r/issues/4'), X.githubTarget('https://octocat.github.io/x')], [null, null, null])
+{
+  const G = await (async () => {
+    const o = '.github-check.mjs'
+    await build({ entryPoints: ['src/main/github.ts'], bundle: true, platform: 'node', format: 'esm', outfile: o, logLevel: 'error', alias: { '@shared': './src/shared' } })
+    const m = await import(pathToFileURL(o).href)
+    rmSync(o, { force: true })
+    return m
+  })()
+  /* A tar as GitHub makes them: a pax global header, the repo-<commit>/ folder, a pax long name. */
+  const block512 = (b) => Buffer.concat([b, Buffer.alloc((512 - (b.length % 512)) % 512)])
+  const header = (name, size, flag) => {
+    const h = Buffer.alloc(512)
+    h.write(name.slice(0, 100), 0)
+    h.write('0000644\0', 100)
+    h.write(size.toString(8).padStart(11, '0') + '\0', 124)
+    h.write(flag, 156)
+    h.write('ustar\0', 257)
+    h.write('00', 263)
+    h.write('        ', 148)
+    let sum = 0
+    for (const b of h) sum += b
+    h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148)
+    return h
+  }
+  const entry = (name, body, flag = '0') => Buffer.concat([header(name, body.length, flag), block512(Buffer.from(body))])
+  const pax = (record) => entry('pax_header', record, 'x')
+  const long = 'r-abc123/src/' + 'deep/'.repeat(25) + 'far.js'
+  const tar = Buffer.concat([
+    entry('pax_global_header', '52 comment=abc123\n', 'g'),
+    entry('r-abc123/', '', '5'),
+    entry('r-abc123/index.html', '<h1>hi</h1>'),
+    entry('r-abc123/src/app.js', 'run()'),
+    pax(`${long.length + 7 + String(long.length + 7).length} path=${long}\n`),
+    entry('r-abc123/src/ignored-short-name.js', 'far()'),
+    entry('r-abc123/../escape.txt', 'no'),
+    entry('r-abc123/link', '', '2'),
+    Buffer.alloc(1024)
+  ])
+  const { gzipSync } = await import('node:zlib')
+  const asked = []
+  const get = async (url) => (asked.push(url), /nope/.test(url) ? { status: 404, body: Buffer.alloc(0) } : { status: 200, body: /raw\./.test(url) ? Buffer.from('let a = 1') : gzipSync(tar) })
+  const root = mkdtempSync(join(tmpdir(), 'wumpy-gh-check-'))
+  const all = await G.githubCode({ owner: 'o', repo: 'r', ref: 'HEAD', path: '', kind: 'repo' }, join(root, 'all'), get)
+  check('a repo: one download, from codeload', asked[0], 'https://codeload.github.com/o/r/tar.gz/HEAD')
+  check('every file, the page first, its long names whole', all.files.map((f) => f.path), ['index.html', 'src/app.js', 'src/' + 'deep/'.repeat(25) + 'far.js'])
+  check('and written', [readFileSync(join(root, 'all', 'src', 'app.js'), 'utf8'), existsSync(join(root, 'escape.txt')), existsSync(join(root, 'all', 'link'))], ['run()', false, false])
+  const part = await G.githubCode({ owner: 'o', repo: 'r', ref: 'main', path: 'src', kind: 'folder' }, join(root, 'part'), get)
+  check('a folder: only it, from its own top', [part.title, part.files.map((f) => f.path).sort()[0], existsSync(join(root, 'part', 'index.html'))], ['src', 'app.js', false])
+  check('a folder that is not there says so', (await G.githubCode({ owner: 'o', repo: 'r', ref: 'main', path: 'nothing', kind: 'folder' }, join(root, 'x'), get)).ok, false)
+  const file = await G.githubCode({ owner: 'o', repo: 'r', ref: 'main', path: 'a/b.js', kind: 'file' }, join(root, 'f'), get)
+  check('a file: from raw, by its own name', [asked.at(-1), file.files[0].path, readFileSync(join(root, 'f', 'b.js'), 'utf8')], ['https://raw.githubusercontent.com/o/r/main/a/b.js', 'b.js', 'let a = 1'])
+  check('a repo that is not there, or private, says so', /no o\/nope.*private/.test((await G.githubCode({ owner: 'o', repo: 'nope', ref: 'HEAD', path: '', kind: 'repo' }, join(root, 'n'), get)).why), true)
+  check('no path out of the folder', [G.safeJoin(root, '../x'), G.safeJoin(root, '/etc/x'), G.safeJoin(root, 'a//b'), G.safeJoin(root, 'C:/x')], [null, null, null, null])
+  rmSync(root, { recursive: true, force: true })
+}
+
 /* Skills /extract made before: their code stays listed. */
 const files = [{ path: 'index.html', bytes: 2048, from: 'https://acme.com/' }, { path: 'css/main.css', bytes: 900, from: 'https://acme.com/css/main.css' }]
 const section = X.sourceSection('/skills/acme-site/source', files)
@@ -139,7 +203,7 @@ check('one that kept it is left alone', X.keepSource(`# Acme\n${section}`, '/ski
   const x = new E.Extractions({ record: join(root, 'extracted.json'), places: { downloads, desktop }, fetchSite: site })
   const run = (where, more = {}) => x.run({ where, name: '', to: '', cwd: root, as: null, rebuild: false, anywhere: true, ...more })
   const one = await run('chrome://dino')
-  check('told nowhere, a one-file page is one file in Downloads', [one.ok, one.path, existsSync(one.path), one.from], [true, join(downloads, 'chrome-dino.html'), true, 'Chromium'])
+  check('told nowhere, a one-file page is one file in Downloads', [one.ok, one.path, existsSync(one.path), one.from, one.folder], [true, join(downloads, 'chrome-dino.html'), true, 'Chromium', undefined])
   check('no skill, no folder of parts', existsSync(join(downloads, 'chrome-dino')), false)
   check('again, beside it, not over it', (await run('chrome://dino')).path, join(downloads, 'chrome-dino-2.html'))
   const many = await run('https://acme.com/', { to: 'desktop' })
@@ -156,6 +220,18 @@ check('one that kept it is left alone', X.keepSource(`# Acme\n${section}`, '/ski
   check('but not by a token it never gave', x.savePage('made-up', whole).ok, false)
   check('the links to its pages open', [x.opens(pathToFileURL(one.path).href), x.opens(pathToFileURL(words.rebuild.file).href)], [one.path, words.rebuild.file])
   check('no other file does', [x.opens(pathToFileURL(join(root, 'extracted.json')).href), x.opens('file:///etc/passwd'), x.opens('https://acme.com/index.html')], ['', '', ''])
+  const ghSite = async (where, folder) => {
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, /blob/.test(where) ? 'index.html' : 'README'), 'hi')
+    return /blob/.test(where)
+      ? { ok: true, title: 'index.html', where, files: [{ path: 'index.html', bytes: 2, from: where }], from: 'GitHub' }
+      : { ok: true, title: 'Hello-World', where, files: [{ path: 'README', bytes: 2, from: where }], from: 'GitHub' }
+  }
+  const y = new E.Extractions({ record: join(root, 'extracted2.json'), places: { downloads }, fetchSite: ghSite })
+  const yrun = (where) => y.run({ where, name: '', to: '', cwd: root, as: null, rebuild: false, anywhere: true })
+  const hello = await yrun('https://github.com/octocat/Hello-World')
+  check('a one-file repo is still a folder, by the repo\'s own name', [hello.path, hello.folder], [join(downloads, 'Hello-World'), true])
+  check('a GitHub file keeps its own name, even index.html', (await yrun('https://github.com/o/r/blob/main/index.html')).path, join(downloads, 'index.html'))
   rmSync(root, { recursive: true, force: true })
 }
 

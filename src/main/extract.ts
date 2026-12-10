@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { cssImports, pageAssets, pageTitle, readTarget, type SavedFile } from '@shared/extract'
+import { cssImports, githubTarget, pageAssets, pageTitle, readTarget, type SavedFile } from '@shared/extract'
 import { browserCopy } from './browsercopy'
+import { githubCode } from './github'
 import { listBrowsers } from './browsers'
 
 /**
@@ -36,6 +37,8 @@ export interface Extracted {
   files: SavedFile[]
   /** For a browser's own page: the browser it came from. */
   from?: string
+  /** Too big to keep all of: what was kept is the start of it. */
+  cut?: boolean
 }
 
 interface Got {
@@ -87,6 +90,19 @@ function readLocal(path: string, cap: number): Got | null {
     const st = statSync(path)
     if (!st.isFile() || st.size > cap) return null
     return { text: readFileSync(path, 'utf8'), from: path }
+  } catch {
+    return null
+  }
+}
+
+/** Bytes, for GitHub's archives: the status, and the body up to `cap` (null past it, or when it fails). */
+async function getBytes(url: string, cap: number): Promise<{ status: number; body: Buffer } | null> {
+  try {
+    const res = await net.fetch(url, { signal: AbortSignal.timeout(5 * 60_000), redirect: 'follow' })
+    if (!res.ok) return { status: res.status, body: Buffer.alloc(0) }
+    if (Number(res.headers.get('content-length') ?? 0) > cap) return null
+    const body = Buffer.from(await res.arrayBuffer())
+    return body.length > cap ? null : { status: res.status, body }
   } catch {
     return null
   }
@@ -209,6 +225,15 @@ export async function extractSite(where: string, folder: string, cwd: string, as
     writeFileSync(join(folder, 'index.html'), copy.html, 'utf8')
     const files = [{ path: 'index.html', bytes: Buffer.byteLength(copy.html, 'utf8'), from: target.url }]
     return { ok: true, title: copy.title && !/^[a-z-]+:\/\//i.test(copy.title) ? copy.title : target.url, where: target.url, files, from: copy.browser }
+  }
+  /* A repo, a folder of one, or a file: its code, not the GitHub page about it. */
+  const ghUrl = target.kind === 'url' ? target.url : ''
+  const gh = ghUrl ? githubTarget(ghUrl) : null
+  if (gh) {
+    rmSync(folder, { recursive: true, force: true })
+    const code = await githubCode(gh, folder, getBytes)
+    if (!code.ok) return fail(code.why)
+    return { ok: true, title: code.title, where: ghUrl, files: code.files, from: 'GitHub', ...(code.cut ? { cut: true } : {}) }
   }
   if (target.kind === 'url') {
     page = await fetchText(target.url, MAX_PAGE, as)

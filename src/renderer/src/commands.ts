@@ -992,7 +992,7 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
   {
     name: 'extract',
     aliases: ['scrape', 'clone'],
-    hint: 'Save a page’s code (HTML, CSS, JS) where you say, Downloads if nowhere — a website, a localhost site, a file, or a browser page like chrome://dino',
+    hint: 'Save code where you say, Downloads if nowhere — a website’s HTML, CSS and JS, a localhost site, a browser page like chrome://dino, or a GitHub repo, folder or file',
     arg: '[browser] <page> [to <folder>] [as <name>]',
     argRequired: true,
     run: (arg) => {
@@ -1002,7 +1002,8 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
         : {
             kind: 'error',
             message:
-              'Usage: `/extract <page> to <folder>`, for example `/extract example.com to downloads`, `/extract chrome://dino to desktop` or `/extract localhost:3000 to ~/sites`. ' +
+              'Usage: `/extract <page> to <folder>`, for example `/extract example.com to downloads`, `/extract chrome://dino to desktop`, ' +
+              '`/extract github.com/owner/repo to ~/code` or `/extract localhost:3000 to ~/sites`. ' +
               'Told nowhere, it goes in Downloads. Put a browser first to be served the page as that browser: `/extract edge <url>`. Add `as <name>` to name the file.'
           }
     }
