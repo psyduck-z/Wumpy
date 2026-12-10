@@ -102,16 +102,6 @@ check('one asked for beats everything', B.browserFor('https://www.microsoft.com'
 check('sites are kept without www', B.siteOf('https://WWW.Example.com/path'), 'example.com')
 check('and typed bare', B.siteOf('teams.microsoft.com'), 'teams.microsoft.com')
 
-/* Being served a page as one: "/extract edge <url>". */
-const at = { platform: 'win32', chrome: '142.0.7444.59', now: Date.UTC(2026, 11, 10) }
-check('Edge says Edg/', B.userAgentFor('edge', at).userAgent, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0')
-check('and its brand', B.userAgentFor('edge', at).brands, '"Microsoft Edge";v="142", "Chromium";v="142", "Not_A Brand";v="24"')
-check('Chrome is plain Chrome', /Chrome\/142\.0\.0\.0 Safari\/537\.36$/.test(B.userAgentFor('chrome', at).userAgent), true)
-check('Firefox is Gecko, current by the calendar', B.userAgentFor('firefox', at).userAgent, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0')
-check('and sends no brands', B.userAgentFor('firefox', at).brands, null)
-check('Linux says Linux', /X11; Linux x86_64/.test(B.userAgentFor('chrome', { ...at, platform: 'linux' }).userAgent), true)
-check('browser words', ['edge', 'msedge', 'Chrome', 'ff', 'firefox.com', 'example', 'default'].map((w) => B.browserWord(w)), ['edge', 'edge', 'chrome', 'firefox', null, null, null])
-
 /* The model naming one. */
 check('`in: edge` on an open block', L.readLinkRequest('# Join the call\nin: edge\nhttps://teams.microsoft.com/l/x').browser, 'edge')
 check('and the link is still the link', L.readLinkRequest('# Join\nin: edge\nhttps://teams.microsoft.com/l/x').target, 'https://teams.microsoft.com/l/x')

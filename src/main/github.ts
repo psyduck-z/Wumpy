@@ -1,18 +1,18 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, normalize, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import type { GitHubTarget, SavedFile } from '@shared/extract'
+import type { GitHubTarget, SavedFile } from '@shared/pull'
 
 /**
  * Code from GitHub, saved in a folder: a whole repo, one folder of it, or
- * one file. See githubTarget (shared/extract.ts) for which links.
+ * one file. See githubTarget (shared/pull.ts) for which links.
  *
  * A repo or a folder comes as the repo's .tar.gz from codeload.github.com -
  * one download, no API and no rate limit, public repos - read here, and
  * only the folder asked for kept. A file comes from raw.githubusercontent.
  *
- * No Electron: the fetching is handed in (main/extract.ts gives net.fetch),
- * so scripts/check-extract.mjs reads a real archive with it.
+ * No Electron: the fetching is handed in (main/index.ts gives net.fetch),
+ * so scripts/check-pull.mjs reads a real archive with it.
  */
 
 /* A repo's archive, and what is kept of it: past these it stops, and says so. */

@@ -1,7 +1,7 @@
 import type { Dock, ProviderName } from '@shared/types'
 import { PROVIDER_IDS, PROVIDERS, isProviderId } from '@shared/cloud'
 import { MAX_RUNS } from '@shared/probe'
-import { readExtractArgs } from '@shared/extract'
+import { githubLink, readPullArgs } from '@shared/pull'
 import { readOrdering, type Ordering } from '@shared/order'
 import { readKind, type EventKind } from '@shared/journal'
 import { nearest } from '@shared/nearest'
@@ -137,8 +137,8 @@ export type CommandAction =
   | { kind: 'image'; prompt: string }
   /** `/browser`, `/browser <name>`, `/browser <site> <name|forget>` — which browser links open in (@shared/browsers). */
   | { kind: 'browser'; site: string; name: string }
-  /** `/extract <website or file> [to <place>] [as <name>]` — its code, saved there (@shared/extract). */
-  | { kind: 'extract'; where: string; name: string; browser: string; to: string; rebuild?: boolean }
+  /** `/github <repo, folder or file> [to <place>] [as <name>]`, `/replicate <page>`: saved there (@shared/pull). */
+  | { kind: 'pull'; where: string; name: string; to: string; rebuild: boolean }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -990,21 +990,21 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
     }
   },
   {
-    name: 'extract',
-    aliases: ['scrape', 'clone'],
-    hint: 'Save code where you say, Downloads if nowhere — a website’s HTML, CSS and JS, a localhost site, a browser page like chrome://dino, or a GitHub repo, folder or file',
-    arg: '[browser] <page> [to <folder>] [as <name>]',
+    name: 'github',
+    aliases: ['pull', 'gh'],
+    hint: 'Pull code from GitHub — a whole repo, one folder of it, or one file — into a folder you say (Downloads if you don’t)',
+    arg: '<repo link or owner/repo> [to <folder>] [as <name>]',
     argRequired: true,
     run: (arg) => {
-      const { where, name, browser, to } = readExtractArgs(arg ?? '')
-      return where
-        ? { kind: 'extract', where, name, browser, to }
+      const { where, name, to } = readPullArgs(arg ?? '')
+      return githubLink(where)
+        ? { kind: 'pull', where: githubLink(where), name, to, rebuild: false }
         : {
             kind: 'error',
             message:
-              'Usage: `/extract <page> to <folder>`, for example `/extract example.com to downloads`, `/extract chrome://dino to desktop`, ' +
-              '`/extract github.com/owner/repo to ~/code` or `/extract localhost:3000 to ~/sites`. ' +
-              'Told nowhere, it goes in Downloads. Put a browser first to be served the page as that browser: `/extract edge <url>`. Add `as <name>` to name the file.'
+              (where ? `“${where}” is not a GitHub repo, folder or file. ` : '') +
+              'Usage: `/github owner/repo`, or a github.com link to a repo, a folder (…/tree/main/src) or a file (…/blob/main/index.html). ' +
+              'Add `to <folder>` (downloads, desktop, ~/code…) — Downloads if you don’t — and `as <name>` to name it.'
           }
     }
   },
@@ -1015,14 +1015,14 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
     arg: '<page or description> [to <folder>] [as <name>]',
     argRequired: true,
     run: (arg) => {
-      const { where, name, to } = readExtractArgs(arg ?? '')
+      const { where, name, to } = readPullArgs(arg ?? '')
       return where
-        ? { kind: 'extract', where, name, browser: '', to, rebuild: true }
+        ? { kind: 'pull', where, name, to, rebuild: true }
         : {
             kind: 'error',
             message:
               'Usage: `/replicate <page> to <folder>`, for example `/replicate example.com to desktop` or `/replicate a pomodoro timer page`. ' +
-              'Told nowhere, it goes in Downloads. Add `as <name>` to name the file. `/extract` copies the real code when it can, and rebuilds only when it can’t.'
+              'Told nowhere, it goes in Downloads. Add `as <name>` to name the file.'
           }
     }
   },

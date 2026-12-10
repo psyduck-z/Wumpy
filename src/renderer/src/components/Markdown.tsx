@@ -243,9 +243,9 @@ function readTagged(children: ReactNode, tag: string): string | null {
 
 /**
  * Links as react-markdown keeps them (web, mail), and one kind of local
- * file: an .html page, which the note after /extract or /replicate links
+ * file: an .html page, which the note after /github or /replicate links
  * to. Main opens it only when it is a page it saved itself (main/
- * extractions.ts opens); every other file:// link is blanked here or
+ * pulls.ts opens); every other file:// link is blanked here or
  * refused there.
  */
 export function keepUrl(url: string): string {

@@ -3,7 +3,7 @@ import type { ReflectReview } from '@shared/reflect'
 import type { Reminder } from '@shared/reminders'
 import type { Sample } from '@shared/samples'
 import { IPC } from '@shared/types'
-import type { ExtractDone } from '@shared/extract'
+import type { PullDone } from '@shared/pull'
 import type { LinkCheck } from '@shared/links'
 import type { ProbeResult } from '@shared/probe'
 import type { Footprint } from '@shared/footprint'
@@ -293,12 +293,11 @@ const api = {
     forget: (words: string): Promise<{ ok: boolean; why: string; text: string; truncated: boolean; removed: string[] }> =>
       ipcRenderer.invoke(IPC.contextSet, { text: words, forget: true })
   },
-  /** /extract and /replicate: a page's code, or a rebuild of it, saved where they say. See main/extractions.ts. */
-  extract: {
-    run: (req: { where: string; name: string; browser: string; to: string; rebuild: boolean }): Promise<ExtractDone> =>
-      ipcRenderer.invoke(IPC.extractRun, req),
+  /** /github and /replicate: code from GitHub, or a page the model rebuilt, saved where they say. See main/pulls.ts. */
+  pull: {
+    run: (req: { where: string; name: string; to: string; rebuild: boolean }): Promise<PullDone> => ipcRenderer.invoke(IPC.pullRun, req),
     /** A rebuild's page, from the finished answer: saved where run chose, by its token. */
-    page: (token: string, html: string): Promise<{ ok: boolean; why: string; path: string }> => ipcRenderer.invoke(IPC.extractPage, token, html)
+    page: (token: string, html: string): Promise<{ ok: boolean; why: string; path: string }> => ipcRenderer.invoke(IPC.pullPage, token, html)
   },
   /** Skills: files the user owns, made or changed by a <skill> tag (see @shared/skills). */
   skills: {

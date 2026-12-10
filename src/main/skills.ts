@@ -22,7 +22,6 @@ import {
   type Skill,
   type SkillSummary
 } from '@shared/skills'
-import { keepSource, sourceSection, type SavedFile } from '@shared/extract'
 
 /** More than anyone writes by hand; a cap so a runaway loop cannot fill the facts. */
 const MAX_SKILLS = 60
@@ -184,8 +183,6 @@ export class SkillStore {
       const body = (raw.body ?? '').trim()
       if (!body) {
         if (existing) rmSync(existing, { force: true })
-        /* An extracted site's code goes with its skill. */
-        rmSync(join(this.dir, name, 'source'), { recursive: true, force: true })
         /* Its folder too, when that was all that was in it. */
         const folder = join(this.dir, name)
         try {
@@ -202,12 +199,11 @@ export class SkillStore {
         return { ok: false, why: `There are already ${MAX_SKILLS} skills.`, name, did: 'saved' }
       }
       const triggers = (raw.triggers ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean)
-      const source = this.sourceOf(name)
       const text = skillFile({
         name,
         description: (raw.description ?? '').trim() || name.replace(/-/g, ' '),
         triggers: triggers.length ? triggers : [name.replace(/-/g, ' ')],
-        body: source ? keepSource(body, source.folder, source.section) : body,
+        body,
         ...(raw.argumentHint?.trim() ? { argumentHint: raw.argumentHint.trim() } : {}),
         ...(raw.aliases?.some((a) => a.trim()) ? { aliases: raw.aliases.map((a) => a.trim()).filter(Boolean).slice(0, 6) } : {})
       })
@@ -218,17 +214,6 @@ export class SkillStore {
       return { ok: true, why: '', name, did: existing ? 'replaced' : 'saved' }
     } catch (err) {
       return { ok: false, why: `Could not save it: ${(err as Error)?.name ?? 'unknown error'}`, name, did: 'saved' }
-    }
-  }
-
-  /** Saved code, for a skill made by /extract when it made skills: where, and the section that lists it. */
-  sourceOf(name: string): { folder: string; section: string } | null {
-    const folder = join(this.dir, name, 'source')
-    try {
-      const { files } = JSON.parse(readFileSync(join(folder, '.files.json'), 'utf8')) as { files: SavedFile[] }
-      return { folder, section: sourceSection(folder, files) }
-    } catch {
-      return null
     }
   }
 

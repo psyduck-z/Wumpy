@@ -136,7 +136,7 @@ import { parseReminder, reminderAsk, whenLabel } from '@shared/reminders'
 import { readSampleArg, sampleList } from '@shared/samples'
 import { aiTells, detectorNote, DETECTOR_FLAG, passages, percent, rewrittenPart, tellsNote } from '@shared/aitells'
 import { withoutKept } from '@shared/kept'
-import type { ExtractDone } from '@shared/extract'
+import type { PullDone } from '@shared/pull'
 import { awaitRebuild, fileLink } from './saves'
 import { UNCHANGED_NOTE } from '@shared/change'
 
@@ -150,7 +150,7 @@ import { Toast } from './components/Toast'
 import { forgetActions, record } from './ledger'
 import { matchIntent } from './intents'
 import { AUTO_RUN_LIMIT, autoRunEligible } from './autorun'
-import { browserName, findBrowser, siteOf, SYSTEM_BROWSER } from '@shared/browsers'
+import { findBrowser, siteOf, SYSTEM_BROWSER } from '@shared/browsers'
 import {
   circlingNote,
   screenPrint,
@@ -3236,34 +3236,28 @@ function namedControls(shot: Attachment): string[] {
           tell('Drawing it now.')
           return
         }
-        case 'extract': {
+        case 'pull': {
           /*
-           * "Extract code or HTML, like websites I give it - even if it's a
-           * local website", and then: "don't make a new skill. Just put it
-           * where I tell you to put the file, like in my downloads folder."
-           * Main saves it there (main/extractions.ts): copied when it can be -
-           * a browser page from the browser installed here - rebuilt by the
-           * model when it cannot.
+           * /github: "use the pull from GitHub one instead, call it /github"
+           * - the code saved where they say, Downloads otherwise (main/
+           * pulls.ts). /replicate: the model writes the page, and the
+           * finished answer's page is saved there (saves.ts).
            */
-          const asked = action.browser ? ` as ${browserName(action.browser)}` : ''
-          const id = chat.liveNote(action.rebuild ? `Rebuilding ${action.where}…` : `Extracting ${action.where}${asked}…`)
-          tell(action.rebuild ? 'Rebuilding it now.' : 'Extracting it now.')
-          const r = await window.wumpy.extract
-            .run({ where: action.where, name: action.name, browser: action.browser, to: action.to, rebuild: action.rebuild === true })
-            .catch((err: unknown) => ({ ok: false, why: err instanceof Error ? err.message : String(err), title: '', files: [], path: '', page: '' }) as ExtractDone)
+          const id = chat.liveNote(action.rebuild ? `Rebuilding ${action.where}…` : `Pulling ${action.where.replace(/^https:\/\/(www\.)?github\.com\//, '')} from GitHub…`)
+          tell(action.rebuild ? 'Rebuilding it now.' : 'Pulling it now.')
+          const r = await window.wumpy.pull
+            .run({ where: action.where, name: action.name, to: action.to, rebuild: action.rebuild })
+            .catch((err: unknown) => ({ ok: false, why: err instanceof Error ? err.message : String(err), title: '', files: [], path: '', page: '' }) as PullDone)
           if (!r.ok) {
-            chat.update(id, `Could not extract ${action.where}: ${r.why}`)
-            tell(`Could not extract it. ${r.why}`)
+            chat.update(id, `Could not ${action.rebuild ? 'rebuild' : 'pull'} it: ${r.why}`)
+            tell(`Could not ${action.rebuild ? 'rebuild' : 'pull'} it. ${r.why}`)
             return
           }
           if (r.rebuild) {
-            /* No code to copy: the model writes the page, and the finished
-               answer's page is saved to r.rebuild.file (saves.ts). */
             chat.unnote(id)
             awaitRebuild(r.rebuild.token, r.rebuild.file)
             const sent = chat.send(
               `Rebuild ${action.where} as closely as you can, as a working copy that runs offline. ` +
-                `${action.rebuild ? '' : 'Start with one line saying it could not be copied, so this is a rebuild: '}${r.rebuild.why} ` +
                 'Write the whole page as ONE self-contained HTML file in a single ```html block - its CSS and JavaScript inline, ' +
                 'no outside links, scripts, fonts or images (draw pictures with CSS, SVG or canvas). Match the real one: its layout, colours, ' +
                 'text, sizes, and how it behaves - every control, key and animation working, not a mock-up. If you do not know what it ' +
@@ -3275,12 +3269,11 @@ function namedControls(shot: Attachment): string[] {
             return
           }
           const count = `${r.files.length} file${r.files.length === 1 ? '' : 's'}`
-          const how = r.from ? `, copied from ${r.from}` : r.as ? `, as ${r.as} is served it` : ''
           chat.update(
             id,
-            `Saved **${r.title}**${how}: ${r.folder ? `${count} in \`${r.path}\`` : `\`${r.path}\``}` +
-              (r.cut ? ' — the start of it: the rest is past what Wumpy keeps of one repo.' : '') +
-              (/\.html?$/i.test(r.page) ? ` — [open it](${fileLink(r.page)}).` : '.')
+            `Saved **${r.title}** from GitHub: ${r.folder ? `${count} in \`${r.path}\`` : `\`${r.path}\``}` +
+              (r.cut ? ' — the start of it: the rest is past what Wumpy keeps of one repo' : '') +
+              (r.page ? ` — [open its page](${fileLink(r.page)}).` : '.')
           )
           tell(`Saved it${r.folder ? `, ${count}` : ''}.`)
           return

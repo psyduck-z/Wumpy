@@ -1,5 +1,5 @@
 import { deadlineFact, deadlineIn } from '@shared/deadline'
-import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, Notification, safeStorage, session, shell, Tray } from 'electron'
+import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, net, Notification, safeStorage, session, shell, Tray } from 'electron'
 import { Reminders } from './reminders'
 import { SampleStore } from './samples'
 import { detectAi, detectorFetched, setDetectorLog } from './detector'
@@ -126,11 +126,9 @@ import { holdMusic, releaseAllMusic, releaseMusic } from './music'
 import { MENTOR_PROMPT, parseReview, type ReflectReview } from '@shared/reflect'
 import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
-import { Extractions } from './extractions'
-import { extractSite } from './extract'
+import { Pulls } from './pulls'
 import { listBrowsers } from './browsers'
-import { browserFor, browserName, browserWord, findBrowser, siteOf, SYSTEM_BROWSER, userAgentFor, type BrowserInfo } from '@shared/browsers'
-import { readTarget } from '@shared/extract'
+import { browserFor, findBrowser, siteOf, SYSTEM_BROWSER, type BrowserInfo } from '@shared/browsers'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
 import { aimShortcuts, readPlan, toImage } from '@shared/steps'
@@ -271,7 +269,7 @@ let cloud: CloudClient
 let keys: KeyStore
 let notes: ContextStore
 let skills: SkillStore
-let extractionsRef: Extractions | null = null
+let pullsRef: Pulls | null = null
 /* Examples saved for skills: marked essays for /grade, their own writing for /humanize. */
 let samples: SampleStore | undefined
 let skillSync: SkillSync
@@ -3536,9 +3534,9 @@ ${command}`
     return skills.dir
   })
 
-  /* /extract and /replicate: saved where they say (main/extractions.ts). */
-  const extractions = new Extractions({
-    record: join(app.getPath('userData'), 'extracted.json'),
+  /* /github and /replicate: saved where they say (main/pulls.ts). */
+  const pulls = new Pulls({
+    record: join(app.getPath('userData'), 'pulled.json'),
     places: {
       downloads: app.getPath('downloads'),
       desktop: app.getPath('desktop'),
@@ -3546,40 +3544,36 @@ ${command}`
       pictures: app.getPath('pictures'),
       home: homedir()
     },
-    fetchSite: extractSite
+    /* GitHub's downloads: the status, and the body up to `cap` (null past it, or when it fails). */
+    get: async (url, cap) => {
+      try {
+        const res = await net.fetch(url, { signal: AbortSignal.timeout(5 * 60_000), redirect: 'follow' })
+        if (!res.ok) return { status: res.status, body: Buffer.alloc(0) }
+        if (Number(res.headers.get('content-length') ?? 0) > cap) return null
+        const body = Buffer.from(await res.arrayBuffer())
+        return body.length > cap ? null : { status: res.status, body }
+      } catch {
+        return null
+      }
+    }
   })
-  extractionsRef = extractions
-  ipcMain.handle(IPC.extractRun, async (_e, req: { where: string; name: string; browser: string; to: string; rebuild: boolean }) => {
-    const where = String(req?.where ?? '')
-    /* As the browser asked for, else the one the site opens in (a site set
-       to Edge extracts as Edge), else Chrome: a page fetched as Electron is
-       sometimes refused, and Chrome is what most sites are built for. */
-    const target = readTarget(where)
-    const id =
-      browserWord(String(req?.browser ?? '')) ??
-      (target?.kind === 'url' ? browserFor(target.url, settings.get('siteBrowsers') ?? {}, settings.get('linkBrowser') ?? '') : '')
-    const asId = id && id !== SYSTEM_BROWSER ? id : 'chrome'
-    const ua = userAgentFor(asId, { platform: process.platform, chrome: process.versions.chrome })
-    const as = target?.kind === 'url' ? { name: browserName(asId), ...ua } : null
-    const r = await extractions.run({
-      where,
+  pullsRef = pulls
+  ipcMain.handle(IPC.pullRun, async (_e, req: { where: string; name: string; to: string; rebuild: boolean }) => {
+    const ask = {
+      where: String(req?.where ?? ''),
       name: String(req?.name ?? ''),
       to: String(req?.to ?? ''),
       cwd: settings.get('shellCwd') || homedir(),
-      as,
-      rebuild: req?.rebuild === true,
       anywhere: settings.get('approvalMode') === 'all'
-    })
-    log(
-      `[extract] ${where.slice(0, 120)}${as ? ` as ${as.name}` : ''}${r.from ? ` from ${r.from}` : ''}: ` +
-        (r.ok ? (r.rebuild ? `to rebuild as ${r.path}: ${r.rebuild.why}` : `${r.files.length} files to ${r.path}`) : r.why)
-    )
+    }
+    const r = req?.rebuild === true ? pulls.rebuild(ask) : await pulls.github(ask)
+    log(`[pull] ${req?.rebuild ? 'rebuild' : 'github'} ${ask.where.slice(0, 120)}: ${r.ok ? (r.rebuild ? `to ${r.path}` : `${r.files.length} files to ${r.path}`) : r.why}`)
     if (r.ok && !r.rebuild) journal.add('write', r.path)
     return r
   })
-  ipcMain.handle(IPC.extractPage, (_e, token: string, html: string) => {
-    const r = extractions.savePage(String(token ?? ''), String(html ?? ''))
-    log(`[extract] rebuilt page: ${r.ok ? r.path : r.why}`)
+  ipcMain.handle(IPC.pullPage, (_e, token: string, html: string) => {
+    const r = pulls.savePage(String(token ?? ''), String(html ?? ''))
+    log(`[pull] rebuilt page: ${r.ok ? r.path : r.why}`)
     if (r.ok) journal.add('write', r.path)
     return r
   })
@@ -4019,9 +4013,9 @@ void app.whenReady().then(async () => {
     journal.add('limit', `${PROVIDERS[provider].label}: ${note || 'refused for quota'}`)
   )
   panel = new Panel(settings)
-  /* A saved page's [open it] link (/extract, /replicate): shown in their default browser. */
+  /* A saved page's [open it] link (/github, /replicate): shown in their default browser. */
   panel.ownPage = (url) => {
-    const page = extractionsRef?.opens(url) ?? ''
+    const page = pullsRef?.opens(url) ?? ''
     if (page) void shell.openPath(page)
     return Boolean(page)
   }

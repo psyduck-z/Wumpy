@@ -1,4 +1,4 @@
-import { pageIn } from '@shared/extract'
+import { pageIn } from '@shared/pull'
 import { savesIn } from '@shared/kept'
 import { setSkillCommands } from './commands'
 
@@ -55,8 +55,7 @@ export async function keepSaves(text: string, note: (content: string, error?: bo
 }
 
 /**
- * A rebuild waiting for its page (/replicate, or /extract of something that
- * could not be copied): the next finished answer with a whole page in it is
+ * A rebuild waiting for its page (/replicate): the next finished answer with a whole page in it is
  * saved where main chose, by its token. Once: a later page in the chat is
  * a page in the chat, not this.
  */
@@ -72,7 +71,7 @@ async function keepRebuild(text: string, note: (content: string, error?: boolean
   if (!page) return
   const { token } = waiting
   waiting = null
-  const r = await window.wumpy.extract.page(token, page).catch((err: unknown) => ({ ok: false, why: String(err), path: '' }))
+  const r = await window.wumpy.pull.page(token, page).catch((err: unknown) => ({ ok: false, why: String(err), path: '' }))
   note(r.ok ? `Saved the rebuild as \`${r.path}\` — [open it](${fileLink(r.path)}).` : `Couldn't save the rebuild: ${r.why}`, !r.ok)
 }
 

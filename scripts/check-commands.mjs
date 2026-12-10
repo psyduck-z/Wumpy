@@ -277,7 +277,7 @@ const BARE_IS_USELESS = [
   // A picture of nothing: bare, there is nothing to draw.
   'image',
   // A site's code: bare, there is no site.
-  'extract',
+  'github',
   'replicate',
   // The prompt wrappers: all six wrap something the user writes, and have
   // nothing to wrap without it.
