@@ -138,7 +138,7 @@ export type CommandAction =
   /** `/browser`, `/browser <name>`, `/browser <site> <name|forget>` — which browser links open in (@shared/browsers). */
   | { kind: 'browser'; site: string; name: string }
   /** `/extract <website or file> [as <name>]` — its code, saved as a skill (@shared/extract). */
-  | { kind: 'extract'; where: string; name: string }
+  | { kind: 'extract'; where: string; name: string; browser: string }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -992,14 +992,19 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
   {
     name: 'extract',
     aliases: ['scrape', 'clone'],
-    hint: 'Pull a website’s code (HTML, CSS, JS) into a new skill — online, a localhost site, or an HTML file or folder',
-    arg: '<website or file> [as <name>]',
+    hint: 'Pull a website’s code (HTML, CSS, JS) into a new skill — online, a localhost site, or an HTML file or folder; /extract edge <url> fetches it as Edge',
+    arg: '[browser] <website or file> [as <name>]',
     argRequired: true,
     run: (arg) => {
-      const { where, name } = readExtractArgs(arg ?? '')
+      const { where, name, browser } = readExtractArgs(arg ?? '')
       return where
-        ? { kind: 'extract', where, name }
-        : { kind: 'error', message: 'Usage: `/extract <website or file>`, for example `/extract example.com`, `/extract localhost:3000` or `/extract ~/site/index.html` — add `as <name>` to name the skill.' }
+        ? { kind: 'extract', where, name, browser }
+        : {
+            kind: 'error',
+            message:
+              'Usage: `/extract <website or file>`, for example `/extract example.com`, `/extract localhost:3000` or `/extract ~/site/index.html`. ' +
+              'Put a browser first to be served the page as that browser: `/extract edge <url>`. Add `as <name>` to name the skill.'
+          }
     }
   },
   {

@@ -12,6 +12,8 @@
  * says. main/extract.ts does the fetching and the saving.
  */
 
+import { browserWord } from './browsers'
+
 const LF = String.fromCharCode(10)
 
 /** What was asked for, resolved: a page on the web, or a file on this computer. */
@@ -62,10 +64,33 @@ export function readTarget(raw: string): ExtractTarget | null {
   return null
 }
 
-/** Splits `/extract <where> as <name>` into the two. */
-export function readExtractArgs(arg: string): { where: string; name: string } {
-  const m = /^(.*?)\s+(?:as|named|called)\s+(.+)$/i.exec((arg ?? '').trim())
-  return m ? { where: m[1].trim(), name: m[2].trim() } : { where: (arg ?? '').trim(), name: '' }
+/**
+ * Splits `/extract [browser] <where> [in <browser>] [as <name>]`.
+ *
+ * The browser is the one to be served the page as: "/extract edge <url>",
+ * for the sites that only work in one. A first word is a browser only when
+ * something follows it, so `/extract firefox.com` is still a site.
+ */
+export function readExtractArgs(arg: string): { where: string; name: string; browser: string } {
+  let rest = (arg ?? '').trim()
+  let name = ''
+  let browser = ''
+  const named = /^(.*?)\s+(?:as|named|called)\s+(.+)$/i.exec(rest)
+  if (named) {
+    rest = named[1].trim()
+    name = named[2].trim()
+  }
+  const first = /^(\S+)\s+(\S[\s\S]*)$/.exec(rest)
+  if (first && browserWord(first[1])) {
+    browser = browserWord(first[1])!
+    rest = first[2].trim()
+  }
+  const last = /^(.*?)\s+(?:in|with|using|via|on)\s+(\S+)$/i.exec(rest)
+  if (last && browserWord(last[2])) {
+    browser = browserWord(last[2])!
+    rest = last[1].trim()
+  }
+  return { where: rest, name, browser }
 }
 
 export interface Asset {
@@ -209,7 +234,7 @@ export function sourceSection(folder: string, files: readonly SavedFile[]): stri
 }
 
 /** What the skill says before the model has improved it - and if it never does. */
-export function starterSkill(o: { name: string; title: string; where: string; folder: string; files: readonly SavedFile[]; design: Design; when: string }): {
+export function starterSkill(o: { name: string; title: string; where: string; folder: string; files: readonly SavedFile[]; design: Design; when: string; as?: string }): {
   name: string
   description: string
   triggers: string[]
@@ -225,7 +250,7 @@ export function starterSkill(o: { name: string; title: string; where: string; fo
   ].filter(Boolean)
   const body = [
     `# ${o.title}`,
-    `Extracted from ${o.where} on ${o.when}.`,
+    `Extracted from ${o.where} on ${o.when}${o.as ? `, as ${o.as} is served it` : ''}.`,
     '',
     ...(look.length ? ['## The look', ...look, ''] : []),
     '## Using it',

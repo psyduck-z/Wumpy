@@ -37,8 +37,16 @@ check('page.html on its own is a file here', X.readTarget('page.html'), { kind: 
 check('quotes and angle brackets come off', X.readTarget('<https://example.com>'), { kind: 'url', url: 'https://example.com/' })
 check('a sentence is not a place', X.readTarget('make me a website'), null)
 check('nothing is nothing', X.readTarget('  '), null)
-check('"as <name>" names it', X.readExtractArgs('example.com as my site'), { where: 'example.com', name: 'my site' })
-check('without it, no name', X.readExtractArgs('localhost:5173'), { where: 'localhost:5173', name: '' })
+check('"as <name>" names it', X.readExtractArgs('example.com as my site'), { where: 'example.com', name: 'my site', browser: '' })
+check('without it, no name', X.readExtractArgs('localhost:5173'), { where: 'localhost:5173', name: '', browser: '' })
+/* "/extract <browser> url": served the page as that browser. */
+check('a browser first', X.readExtractArgs('edge https://teams.microsoft.com'), { where: 'https://teams.microsoft.com', name: '', browser: 'edge' })
+check('a browser last', X.readExtractArgs('https://x.com/a in firefox'), { where: 'https://x.com/a', name: '', browser: 'firefox' })
+check('a browser and a name', X.readExtractArgs('chrome example.com as my site'), { where: 'example.com', name: 'my site', browser: 'chrome' })
+check('"ms edge" is not two words of site', X.readExtractArgs('msedge example.com'), { where: 'example.com', name: '', browser: 'edge' })
+check('firefox.com alone is a site, not a browser', X.readExtractArgs('firefox.com'), { where: 'firefox.com', name: '', browser: '' })
+check('a site that is a browser name, with a browser', X.readExtractArgs('edge firefox.com'), { where: 'firefox.com', name: '', browser: 'edge' })
+check('an unknown first word is part of the place', X.readExtractArgs('~/my site/index.html'), { where: '~/my site/index.html', name: '', browser: '' })
 
 /* What a page loads. */
 const page = `<html><head><title>Acme — Fast hosting</title>

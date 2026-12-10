@@ -148,7 +148,7 @@ import { Toast } from './components/Toast'
 import { forgetActions, record } from './ledger'
 import { matchIntent } from './intents'
 import { AUTO_RUN_LIMIT, autoRunEligible } from './autorun'
-import { findBrowser, siteOf, SYSTEM_BROWSER } from '@shared/browsers'
+import { browserName, findBrowser, siteOf, SYSTEM_BROWSER } from '@shared/browsers'
 import {
   circlingNote,
   screenPrint,
@@ -3242,28 +3242,30 @@ function namedControls(shot: Attachment): string[] {
            * its CSS, writes the skill properly. If that turn never happens
            * the starter is still a working skill.
            */
-          const id = chat.liveNote(`Extracting ${action.where}…`)
+          const asked = action.browser ? ` as ${browserName(action.browser)}` : ''
+          const id = chat.liveNote(`Extracting ${action.where}${asked}…`)
           tell('Extracting it now.')
-          const r = await window.wumpy.skills.extract(action.where, action.name).catch((err: unknown) => ({
+          const r = await window.wumpy.skills.extract(action.where, action.name, action.browser).catch((err: unknown) => ({
             ok: false,
             why: err instanceof Error ? err.message : String(err),
             name: '',
             folder: '',
             title: '',
             files: [],
-            excerpt: ''
+            excerpt: '',
+            as: undefined as string | undefined
           }))
           if (!r.ok) {
             chat.update(id, `Could not extract ${action.where}: ${r.why}`)
             tell(`Could not extract it. ${r.why}`)
             return
           }
-          const saved = `Saved **${r.title}** as the skill \`/${r.name}\`: ${r.files.length} file${r.files.length === 1 ? '' : 's'} of its code in \`${r.folder}\`.`
+          const saved = `Saved **${r.title}**${r.as ? `, as ${r.as} is served it,` : ''} as the skill \`/${r.name}\`: ${r.files.length} file${r.files.length === 1 ? '' : 's'} of its code in \`${r.folder}\`.`
           /* The progress note goes: above their own /extract line it read as
              Wumpy answering before being asked. The reply says what was saved. */
           chat.unnote(id)
           const sent = chat.send(
-            `I extracted the code of ${r.title} (${action.where}) into the skill "${r.name}". Its files are saved in ${r.folder}. ` +
+            `I extracted the code of ${r.title} (${action.where}${r.as ? `, fetched as ${r.as}` : ''}) into the skill "${r.name}". Its files are saved in ${r.folder}. ` +
               `Here is the start of the page and its CSS:${NEWLINE}${NEWLINE}${r.excerpt}${NEWLINE}${NEWLINE}` +
               `Now rewrite the skill "${r.name}" as a <skill name="${r.name}"> tag, so that later you can build pages in this ` +
               'site’s style and reuse its code: a description (what it is, and when to use it), triggers, and instructions ' +

@@ -23,13 +23,15 @@ import {
   type SkillSummary
 } from '@shared/skills'
 import { extractName, keepSource, sourceSection, starterSkill, type SavedFile } from '@shared/extract'
-import type { Extracted } from './extract'
+import type { Extracted, Posing } from './extract'
 
 /** More than anyone writes by hand; a cap so a runaway loop cannot fill the facts. */
 const MAX_SKILLS = 60
 
 export interface ExtractResult {
   ok: boolean
+  /** The browser it was fetched as, by name, when it was one. */
+  as?: string
   why: string
   name: string
   folder: string
@@ -254,7 +256,9 @@ export class SkillStore {
     asked: string,
     cwd: string,
     /* main/extract.ts's extractSite, passed in: it needs Electron, and this does not. */
-    fetchSite: (where: string, folder: string, cwd: string) => Promise<Extracted>
+    fetchSite: (where: string, folder: string, cwd: string, as: Posing | null) => Promise<Extracted>,
+    /* The browser to be served the page as, when one was asked for or the site has one. */
+    as: Posing | null = null
   ): Promise<ExtractResult> {
     this.seed()
     const fail = (why: string): ExtractResult => ({ ok: false, why, name: '', folder: '', title: '', files: [], excerpt: '' })
@@ -262,7 +266,7 @@ export class SkillStore {
     /* Fetched into a scratch folder first: the name can come from the page's title. */
     const scratch = join(this.dir, `.extracting-${Date.now().toString(36)}`)
     try {
-      const got = await fetchSite(where, scratch, cwd)
+      const got = await fetchSite(where, scratch, cwd, as)
       if (!got.ok) return fail(got.why ?? 'Could not extract it.')
       let name = extractName(asked, got.title, got.where)
       if (!asked.trim()) {
@@ -273,10 +277,10 @@ export class SkillStore {
       rmSync(folder, { recursive: true, force: true })
       mkdirSync(join(this.dir, name), { recursive: true })
       renameSync(scratch, folder)
-      const starter = starterSkill({ name, title: got.title, where: got.where, folder, files: got.files, design: got.design, when: new Date().toDateString() })
+      const starter = starterSkill({ name, title: got.title, where: got.where, folder, files: got.files, design: got.design, when: new Date().toDateString(), ...(as ? { as: as.name } : {}) })
       const saved = this.save(starter)
       if (!saved.ok) return fail(saved.why)
-      return { ok: true, why: '', name, folder, title: got.title, files: got.files, excerpt: got.excerpt }
+      return { ok: true, why: '', name, folder, title: got.title, files: got.files, excerpt: got.excerpt, ...(as ? { as: as.name } : {}) }
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

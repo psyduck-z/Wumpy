@@ -128,7 +128,8 @@ import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
 import { extractSite } from './extract'
 import { listBrowsers } from './browsers'
-import { browserFor, findBrowser, siteOf, SYSTEM_BROWSER, type BrowserInfo } from '@shared/browsers'
+import { browserFor, browserName, browserWord, findBrowser, siteOf, SYSTEM_BROWSER, userAgentFor, type BrowserInfo } from '@shared/browsers'
+import { readTarget } from '@shared/extract'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
 import { aimShortcuts, readPlan, toImage } from '@shared/steps'
@@ -3533,9 +3534,19 @@ ${command}`
     return skills.dir
   })
 
-  ipcMain.handle(IPC.skillExtract, async (_e, where: string, name: string) => {
-    const r = await skills.extract(String(where ?? ''), String(name ?? ''), settings.get('shellCwd') || homedir(), extractSite)
-    log(`[skills] extract ${String(where).slice(0, 120)}: ${r.ok ? `${r.name}, ${r.files.length} files` : r.why}`)
+  ipcMain.handle(IPC.skillExtract, async (_e, where: string, name: string, browser?: string) => {
+    /* As the browser asked for, else the one the site opens in (a site set
+       to Edge extracts as Edge), else Chrome: a page fetched as Electron is
+       sometimes refused, and Chrome is what most sites are built for. */
+    const target = readTarget(String(where ?? ''))
+    const id =
+      browserWord(String(browser ?? '')) ??
+      (target?.kind === 'url' ? browserFor(target.url, settings.get('siteBrowsers') ?? {}, settings.get('linkBrowser') ?? '') : '')
+    const asId = id && id !== SYSTEM_BROWSER ? id : 'chrome'
+    const ua = userAgentFor(asId, { platform: process.platform, chrome: process.versions.chrome })
+    const as = target?.kind === 'url' ? { name: browserName(asId), ...ua } : null
+    const r = await skills.extract(String(where ?? ''), String(name ?? ''), settings.get('shellCwd') || homedir(), extractSite, as)
+    log(`[skills] extract ${String(where).slice(0, 120)}${as ? ` as ${as.name}` : ''}: ${r.ok ? `${r.name}, ${r.files.length} files` : r.why}`)
     if (r.ok) {
       journal.add('skill', `${r.name}: extracted from ${where}`)
       panel.send(IPC.skillsChanged, null)

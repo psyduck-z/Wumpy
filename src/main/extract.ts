@@ -46,9 +46,35 @@ interface Got {
   from: string
 }
 
-async function fetchText(url: string, cap: number): Promise<Got | null> {
+/**
+ * The browser a page is fetched as: "/extract edge <url>". What it calls
+ * itself (User-Agent) and, for the Chromium ones, which brand it says it is
+ * (Sec-CH-UA) - the two things a site reads to decide it only works in
+ * Edge. Firefox sends no brands at all, so none go. See @shared/browsers.
+ */
+export interface Posing {
+  name: string
+  userAgent: string
+  brands: string | null
+}
+
+function posingHeaders(as: Posing | null | undefined, platform = process.platform): Record<string, string> {
+  if (!as) return {}
+  return {
+    'User-Agent': as.userAgent,
+    ...(as.brands
+      ? {
+          'Sec-CH-UA': as.brands,
+          'Sec-CH-UA-Mobile': '?0',
+          'Sec-CH-UA-Platform': platform === 'win32' ? '"Windows"' : platform === 'darwin' ? '"macOS"' : '"Linux"'
+        }
+      : {})
+  }
+}
+
+async function fetchText(url: string, cap: number, as?: Posing | null): Promise<Got | null> {
   try {
-    const res = await net.fetch(url, { signal: AbortSignal.timeout(FETCH_MS), redirect: 'follow' })
+    const res = await net.fetch(url, { signal: AbortSignal.timeout(FETCH_MS), redirect: 'follow', headers: posingHeaders(as) })
     if (!res.ok) return null
     const length = Number(res.headers.get('content-length') ?? 0)
     if (length > cap) return null
@@ -70,7 +96,7 @@ function readLocal(path: string, cap: number): Got | null {
 }
 
 /** A file: URL from the disk, anything else from the network. */
-async function getAt(url: string, cap: number): Promise<Got | null> {
+async function getAt(url: string, cap: number, as?: Posing | null): Promise<Got | null> {
   if (url.startsWith('file:')) {
     try {
       return readLocal(fileURLToPath(url), cap)
@@ -78,12 +104,24 @@ async function getAt(url: string, cap: number): Promise<Got | null> {
       return null
     }
   }
-  if (/^https?:/i.test(url)) return fetchText(url, cap)
+  if (/^https?:/i.test(url)) return fetchText(url, cap, as)
   return null
 }
 
 /** The page after its own scripts ran, from a hidden, muted window that cannot open others. */
-async function rendered(url: string): Promise<string | null> {
+async function rendered(url: string, as?: Posing | null): Promise<string | null> {
+  const ses = session.fromPartition('extract')
+  /* Every request the page makes says the same, not only the first. One
+     listener for the session, replaced each time, so the last one asked
+     for is the one that speaks. */
+  ses.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders }
+    if (as) {
+      for (const k of Object.keys(headers)) if (/^sec-ch-ua/i.test(k)) delete headers[k]
+      Object.assign(headers, posingHeaders(as))
+    }
+    callback({ requestHeaders: headers })
+  })
   const win = new BrowserWindow({
     show: false,
     width: 1280,
@@ -93,7 +131,7 @@ async function rendered(url: string): Promise<string | null> {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
-      session: session.fromPartition('extract'),
+      session: ses,
       backgroundThrottling: false
     }
   })
@@ -101,6 +139,7 @@ async function rendered(url: string): Promise<string | null> {
   contents.setAudioMuted(true)
   contents.setFrameRate(5)
   contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  if (as) contents.setUserAgent(as.userAgent)
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
   try {
     const loaded = await Promise.race([
@@ -157,7 +196,7 @@ function localPage(raw: string, cwd: string): string | null {
 /**
  * Fetches `where` and saves it into `folder`, replacing whatever was there.
  */
-export async function extractSite(where: string, folder: string, cwd: string): Promise<Extracted> {
+export async function extractSite(where: string, folder: string, cwd: string, as: Posing | null = null): Promise<Extracted> {
   const empty: Design = { colours: [], fonts: [], variables: [], builtWith: [] }
   const fail = (why: string): Extracted => ({ ok: false, why, title: '', where, files: [], design: empty, excerpt: '' })
   const target = readTarget(where)
@@ -166,7 +205,7 @@ export async function extractSite(where: string, folder: string, cwd: string): P
   let page: Got | null
   let base: string
   if (target.kind === 'url') {
-    page = await fetchText(target.url, MAX_PAGE)
+    page = await fetchText(target.url, MAX_PAGE, as)
     if (!page) return fail(`Could not load ${target.url}: it did not answer, or answered with an error.`)
     base = page.from
   } else {
@@ -209,7 +248,7 @@ export async function extractSite(where: string, folder: string, cwd: string): P
     }
     if (fetched.has(url)) continue
     fetched.add(url)
-    const got = await getAt(url, Math.min(MAX_ASSET, MAX_TOTAL - total))
+    const got = await getAt(url, Math.min(MAX_ASSET, MAX_TOTAL - total), as)
     if (!got) continue
     save(assetName(url, a.kind, taken), got.text, url)
     if (a.kind === 'css') {
@@ -220,7 +259,7 @@ export async function extractSite(where: string, folder: string, cwd: string): P
 
   let html = page.text
   if (target.kind === 'url') {
-    const after = await rendered(page.from)
+    const after = await rendered(page.from, as)
     /* Only when the scripts changed something worth keeping. */
     if (after && Math.abs(after.length - page.text.length) > 200) {
       save('rendered.html', after, page.from)
