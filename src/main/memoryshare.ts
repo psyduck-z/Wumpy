@@ -60,7 +60,14 @@ export class MemoryShare {
   observe(): boolean {
     const now = this.notes.read()
     if (now === this.last) return false
-    Object.assign(this.marks, marksBetween(this.last, now, lineHash, Date.now()))
+    /* Later than every mark already seen for those lines, whatever the
+       clock says: this edit was made after them. A forget stamped the same
+       millisecond as the other device's "kept" lost the tie, and the fact
+       came back (a file's mtime, which dates the first marks, can even read
+       a little ahead of Date.now() on Windows). */
+    const changed = marksBetween(this.last, now, lineHash, Date.now())
+    for (const [h, m] of Object.entries(changed)) m.at = Math.max(m.at, (this.marks[h]?.at ?? 0) + 1)
+    Object.assign(this.marks, changed)
     this.last = now
     this.save()
     return true

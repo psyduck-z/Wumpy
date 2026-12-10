@@ -85,6 +85,25 @@ function notesFile(text = '') {
   check('an edit by hand in Notepad is noticed', share.observe(), true)
   check('as one fact gone and one kept', Object.values(JSON.parse(share.view().text).marks).map((x) => x.gone).sort(), [false, true])
 }
+{
+  /* What failed on Windows CI: the other device's "kept" dated the same
+     millisecond as the forget here (or after it - an mtime can read ahead of
+     the clock), so the forget lost and the fact came back. Made certain by a
+     "kept" from a minute in the future. */
+  const notes = notesFile('- Likes tea\n')
+  const here = new S.MemoryShare(mkdtempSync(join(root, 'tie-')), notes)
+  const ahead = Date.now() + 60_000
+  const theirs = JSON.parse(here.view().text)
+  theirs.lines.push('- Lives in Leeds')
+  for (const m of Object.values(theirs.marks)) m.at = ahead
+  here.take(JSON.stringify(theirs))
+  const kept = Object.entries(JSON.parse(here.view().text).marks)
+  notes.text = '- Lives in Leeds\n'
+  here.observe()
+  const after = JSON.parse(here.view().text).marks
+  const tea = kept.find(([, m]) => m.at === ahead)?.[0]
+  check('a forget made here is newer than any mark it has seen, whatever the clock', tea && after[tea].gone && after[tea].at > ahead, true)
+}
 
 /* ------------------------------------------------ two devices, for real */
 
