@@ -138,6 +138,7 @@ import { aiTells, detectorNote, DETECTOR_FLAG, passages, percent, rewrittenPart,
 import { withoutKept } from '@shared/kept'
 import type { PullDone } from '@shared/pull'
 import { awaitRebuild, fileLink } from './saves'
+import { DinoStrip } from './components/DinoStrip'
 import { UNCHANGED_NOTE } from '@shared/change'
 
 /** How long a page gets to load before Wumpy looks at it for the next step. */
@@ -2886,6 +2887,12 @@ function namedControls(shot: Attachment): string[] {
           )
           return
         }
+        case 'dino': {
+          const next = action.on === 'toggle' ? !(settings?.dinoGame ?? true) : action.on
+          await patch({ dinoGame: next })
+          chat.note(next ? 'The dino game is above the status bar: hover it, then Space or click to jump.' : 'The dino game is hidden. `/dino` brings it back.')
+          return
+        }
         case 'reflect': {
           if (action.model !== undefined) {
             await patch({ reflect: true, reflectModel: action.model })
@@ -5134,6 +5141,7 @@ function namedControls(shot: Attachment): string[] {
         session does not.
       */}
       <div className="tab-keep" hidden={tab !== 'chat'}>
+      {(settings?.dinoGame ?? true) && <DinoStrip />}
       <StatusBar
         model={model}
         ready={assistant?.ready ?? false}

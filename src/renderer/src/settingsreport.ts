@@ -94,6 +94,7 @@ export function settingsRows(
     { what: 'dictation tidied up', now: onOff(settings.voicePolish), change: '`/polish`' },
     { what: 'dictation stops at a pause', now: onOff(settings.voiceAutoStop), change: '`/autostop`' },
     { what: 'music paused while talking', now: onOff(settings.pauseMusic ?? true), change: '`/music`' },
+    { what: 'the dino game above the status bar', now: onOff(settings.dinoGame ?? true), change: '`/dino`' },
     { what: 'starts in the background at login', now: onOff(settings.launchAtLogin), change: '`/startup`' },
     {
       what: 'self-reflection',

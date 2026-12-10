@@ -77,6 +77,7 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   speakVoice: 'Magpie-Multilingual.EN-US.Jason.Neutral',
   speakRate: 1.3,
   pauseMusic: true,
+  dinoGame: true,
   reflect: false,
   reflectRounds: 3,
   reflectModel: '',

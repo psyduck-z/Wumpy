@@ -665,6 +665,11 @@ export interface WumpySettings {
    */
   pauseMusic: boolean
   /**
+   * The T-rex game in a strip above the status bar (/dino). It takes the
+   * keyboard only while the pointer is over it. See components/DinoStrip.tsx.
+   */
+  dinoGame: boolean
+  /**
    * Self-reflection (/reflect): once the model has finished a task, a mentor
    * reviews it - on the other key where there are two - and the work goes
    * back for another pass until the mentor accepts it. See shared/reflect.ts.

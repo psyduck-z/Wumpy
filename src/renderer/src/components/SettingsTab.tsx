@@ -660,6 +660,9 @@ export function SettingsTab({
         <Row what="Pause music while talking" cmd="/music">
           <Toggle on={settings.pauseMusic ?? true} label="Pause music while talking" onChange={toggle('pauseMusic')} />
         </Row>
+        <Row what="Dino game above the status bar" cmd="/dino">
+          <Toggle on={settings.dinoGame ?? true} label="Dino game above the status bar" onChange={toggle('dinoGame')} />
+        </Row>
       </section>
 
       <section className="set-section">

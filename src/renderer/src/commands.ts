@@ -59,6 +59,8 @@ export type CommandAction =
   /** `/startup on|off` — start in the background at login. */
   | { kind: 'startup'; on: boolean | 'toggle' }
   | { kind: 'reflect'; on: boolean | 'toggle'; rounds?: number; model?: string }
+  /** `/dino [on|off]` — the T-rex game above the status bar. */
+  | { kind: 'dino'; on: boolean | 'toggle' }
   /** Listening to the machine's own audio. See @shared/meeting. */
   /* watch: listen and watch the screen too (ask: the source, or 'meeting'
      when the sentence named one); unwatch: stop watching, keep listening. */
@@ -690,6 +692,13 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
       if (/^[1-9]\d*$/.test(a)) return { kind: 'reflect', on: true, rounds: Number(a) }
       return { kind: 'reflect', on: bool(a) }
     }
+  },
+  {
+    name: 'dino',
+    aliases: ['trex'],
+    hint: 'Show or hide the T-rex game above the status bar — hover it, then Space or click',
+    arg: 'on|off',
+    run: (arg) => ({ kind: 'dino', on: bool(arg) })
   },
   {
     name: 'voice',
@@ -1470,6 +1479,7 @@ export const CLICKABLE: readonly string[] = [
   'music',
   'startup',
   'reflect',
+  'dino',
   'think',
   'nothink',
   'lean',
