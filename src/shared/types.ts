@@ -1301,6 +1301,7 @@ export const IPC = {
   skillList: 'skill:list',
   skillGet: 'skill:get',
   skillFolder: 'skill:folder',
+  skillExtract: 'skill:extract',
   skillSync: 'skill:sync',
   skillsChanged: 'skill:changed',
   syncNote: 'skill:syncnote',

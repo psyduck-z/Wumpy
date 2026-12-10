@@ -89,6 +89,8 @@ export interface ChatState {
   liveNote(content: string, topic?: NoteTopic): string
   /** Rewrites one local note in place. Ignores a message that has gone. */
   update(id: string, content: string): void
+  /** Takes one local note away: progress that the turn after it replaces. */
+  unnote(id: string): void
   /** Adds a line the model will see as context, shown as a chip. */
   notice(content: string): void
   /**
@@ -550,6 +552,10 @@ export function useChat(): ChatState {
     )
   }, [])
 
+  const unnote = useCallback((id: string) => {
+    setMessages((prev) => (prev.some((m) => m.id === id && m.local) ? prev.filter((m) => m.id !== id) : prev))
+  }, [])
+
   const setContext = useCallback((ctx: { chatTitle: string | null; chatId: string | null; incognito?: boolean }) => {
     context.current = ctx
   }, [])
@@ -747,6 +753,7 @@ export function useChat(): ChatState {
     note,
     liveNote,
     update,
+    unnote,
     notice,
     notify,
     aside,

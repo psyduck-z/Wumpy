@@ -126,6 +126,7 @@ import { holdMusic, releaseAllMusic, releaseMusic } from './music'
 import { MENTOR_PROMPT, parseReview, type ReflectReview } from '@shared/reflect'
 import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
+import { extractSite } from './extract'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
 import { aimShortcuts, readPlan, toImage } from '@shared/steps'
@@ -3499,6 +3500,17 @@ ${command}`
     skills.seed()
     if (open === true) await shell.openPath(skills.dir)
     return skills.dir
+  })
+
+  ipcMain.handle(IPC.skillExtract, async (_e, where: string, name: string) => {
+    const r = await skills.extract(String(where ?? ''), String(name ?? ''), settings.get('shellCwd') || homedir(), extractSite)
+    log(`[skills] extract ${String(where).slice(0, 120)}: ${r.ok ? `${r.name}, ${r.files.length} files` : r.why}`)
+    if (r.ok) {
+      journal.add('skill', `${r.name}: extracted from ${where}`)
+      panel.send(IPC.skillsChanged, null)
+      syncSoon()
+    }
+    return r
   })
 
   ipcMain.handle(

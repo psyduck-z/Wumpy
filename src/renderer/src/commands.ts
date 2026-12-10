@@ -1,6 +1,7 @@
 import type { Dock, ProviderName } from '@shared/types'
 import { PROVIDER_IDS, PROVIDERS, isProviderId } from '@shared/cloud'
 import { MAX_RUNS } from '@shared/probe'
+import { readExtractArgs } from '@shared/extract'
 import { readOrdering, type Ordering } from '@shared/order'
 import { readKind, type EventKind } from '@shared/journal'
 import { nearest } from '@shared/nearest'
@@ -134,6 +135,8 @@ export type CommandAction =
   | { kind: 'restart' }
   | { kind: 'version' }
   | { kind: 'image'; prompt: string }
+  /** `/extract <website or file> [as <name>]` — its code, saved as a skill (@shared/extract). */
+  | { kind: 'extract'; where: string; name: string }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -970,6 +973,19 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
       return name
         ? { kind: 'skill', name: name.toLowerCase(), args: rest.join(' ') }
         : { kind: 'error', message: 'Usage: /skill <name> <text>. `/skills` lists them.' }
+    }
+  },
+  {
+    name: 'extract',
+    aliases: ['scrape', 'clone'],
+    hint: 'Pull a website’s code (HTML, CSS, JS) into a new skill — online, a localhost site, or an HTML file or folder',
+    arg: '<website or file> [as <name>]',
+    argRequired: true,
+    run: (arg) => {
+      const { where, name } = readExtractArgs(arg ?? '')
+      return where
+        ? { kind: 'extract', where, name }
+        : { kind: 'error', message: 'Usage: `/extract <website or file>`, for example `/extract example.com`, `/extract localhost:3000` or `/extract ~/site/index.html` — add `as <name>` to name the skill.' }
     }
   },
   {

@@ -3186,6 +3186,47 @@ function namedControls(shot: Attachment): string[] {
           tell('Drawing it now.')
           return
         }
+        case 'extract': {
+          /*
+           * "Extract the code of websites I give it - even a local one - and
+           * make that a skill." Main fetches it and saves the code with a
+           * starter skill; then the model, shown the start of the page and
+           * its CSS, writes the skill properly. If that turn never happens
+           * the starter is still a working skill.
+           */
+          const id = chat.liveNote(`Extracting ${action.where}…`)
+          tell('Extracting it now.')
+          const r = await window.wumpy.skills.extract(action.where, action.name).catch((err: unknown) => ({
+            ok: false,
+            why: err instanceof Error ? err.message : String(err),
+            name: '',
+            folder: '',
+            title: '',
+            files: [],
+            excerpt: ''
+          }))
+          if (!r.ok) {
+            chat.update(id, `Could not extract ${action.where}: ${r.why}`)
+            tell(`Could not extract it. ${r.why}`)
+            return
+          }
+          const saved = `Saved **${r.title}** as the skill \`/${r.name}\`: ${r.files.length} file${r.files.length === 1 ? '' : 's'} of its code in \`${r.folder}\`.`
+          /* The progress note goes: above their own /extract line it read as
+             Wumpy answering before being asked. The reply says what was saved. */
+          chat.unnote(id)
+          const sent = chat.send(
+            `I extracted the code of ${r.title} (${action.where}) into the skill "${r.name}". Its files are saved in ${r.folder}. ` +
+              `Here is the start of the page and its CSS:${NEWLINE}${NEWLINE}${r.excerpt}${NEWLINE}${NEWLINE}` +
+              `Now rewrite the skill "${r.name}" as a <skill name="${r.name}"> tag, so that later you can build pages in this ` +
+              'site’s style and reuse its code: a description (what it is, and when to use it), triggers, and instructions ' +
+              'written to yourself - the look (colours as hex codes, fonts, sizes, spacing, corners, shadows), the layout and ' +
+              'its main components, how its code is organised, and the rules that keep a new page faithful to it. ' +
+              `Under 3,500 characters. Then say in one line what you saved: ${r.files.length} files of its code, in ${r.folder}.`,
+            raw.trim()
+          )
+          if (!sent) chat.note(`${saved} It is ready as it is; ask me to improve it once this reply is done.`)
+          return
+        }
         case 'version': {
           const info = await window.wumpy.update.version()
           chat.note(versionLines(info).join(NEWLINE))

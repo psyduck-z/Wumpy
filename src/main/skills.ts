@@ -7,7 +7,7 @@
  */
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeAtomic } from './atomic'
 import { BUILTIN_SKILLS, RETIRED_SKILLS } from '@shared/builtinskills'
@@ -22,9 +22,21 @@ import {
   type Skill,
   type SkillSummary
 } from '@shared/skills'
+import { extractName, keepSource, sourceSection, starterSkill, type SavedFile } from '@shared/extract'
+import type { Extracted } from './extract'
 
 /** More than anyone writes by hand; a cap so a runaway loop cannot fill the facts. */
 const MAX_SKILLS = 60
+
+export interface ExtractResult {
+  ok: boolean
+  why: string
+  name: string
+  folder: string
+  title: string
+  files: SavedFile[]
+  excerpt: string
+}
 
 /** Which shipped skills have been put in the folder, and what each said then. */
 const SHIPPED = '.builtin.json'
@@ -183,6 +195,8 @@ export class SkillStore {
       const body = (raw.body ?? '').trim()
       if (!body) {
         if (existing) rmSync(existing, { force: true })
+        /* An extracted site's code goes with its skill. */
+        rmSync(join(this.dir, name, 'source'), { recursive: true, force: true })
         /* Its folder too, when that was all that was in it. */
         const folder = join(this.dir, name)
         try {
@@ -199,11 +213,12 @@ export class SkillStore {
         return { ok: false, why: `There are already ${MAX_SKILLS} skills.`, name, did: 'saved' }
       }
       const triggers = (raw.triggers ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean)
+      const source = this.sourceOf(name)
       const text = skillFile({
         name,
         description: (raw.description ?? '').trim() || name.replace(/-/g, ' '),
         triggers: triggers.length ? triggers : [name.replace(/-/g, ' ')],
-        body,
+        body: source ? keepSource(body, source.folder, source.section) : body,
         ...(raw.argumentHint?.trim() ? { argumentHint: raw.argumentHint.trim() } : {}),
         ...(raw.aliases?.some((a) => a.trim()) ? { aliases: raw.aliases.map((a) => a.trim()).filter(Boolean).slice(0, 6) } : {})
       })
@@ -214,6 +229,56 @@ export class SkillStore {
       return { ok: true, why: '', name, did: existing ? 'replaced' : 'saved' }
     } catch (err) {
       return { ok: false, why: `Could not save it: ${(err as Error)?.name ?? 'unknown error'}`, name, did: 'saved' }
+    }
+  }
+
+  /** An extracted site's saved code, when this skill has some: where, and the section that lists it. */
+  sourceOf(name: string): { folder: string; section: string } | null {
+    const folder = join(this.dir, name, 'source')
+    try {
+      const { files } = JSON.parse(readFileSync(join(folder, '.files.json'), 'utf8')) as { files: SavedFile[] }
+      return { folder, section: sourceSection(folder, files) }
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * A website's code, made into a skill: the code saved in the skill's own
+   * folder, and a starter skill that says what it looks like and where the
+   * code is - there at once, and still there if the model never improves it.
+   * Named as asked; otherwise from the page, and never over another skill.
+   */
+  async extract(
+    where: string,
+    asked: string,
+    cwd: string,
+    /* main/extract.ts's extractSite, passed in: it needs Electron, and this does not. */
+    fetchSite: (where: string, folder: string, cwd: string) => Promise<Extracted>
+  ): Promise<ExtractResult> {
+    this.seed()
+    const fail = (why: string): ExtractResult => ({ ok: false, why, name: '', folder: '', title: '', files: [], excerpt: '' })
+    if (!asked.trim() && this.list().length >= MAX_SKILLS) return fail(`There are already ${MAX_SKILLS} skills.`)
+    /* Fetched into a scratch folder first: the name can come from the page's title. */
+    const scratch = join(this.dir, `.extracting-${Date.now().toString(36)}`)
+    try {
+      const got = await fetchSite(where, scratch, cwd)
+      if (!got.ok) return fail(got.why ?? 'Could not extract it.')
+      let name = extractName(asked, got.title, got.where)
+      if (!asked.trim()) {
+        const base = name
+        for (let i = 2; this.fileOf(name); i++) name = `${base.slice(0, 37)}-${i}`
+      }
+      const folder = join(this.dir, name, 'source')
+      rmSync(folder, { recursive: true, force: true })
+      mkdirSync(join(this.dir, name), { recursive: true })
+      renameSync(scratch, folder)
+      const starter = starterSkill({ name, title: got.title, where: got.where, folder, files: got.files, design: got.design, when: new Date().toDateString() })
+      const saved = this.save(starter)
+      if (!saved.ok) return fail(saved.why)
+      return { ok: true, why: '', name, folder, title: got.title, files: got.files, excerpt: got.excerpt }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
     }
   }
 
