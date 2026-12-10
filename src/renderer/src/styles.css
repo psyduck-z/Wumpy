@@ -1433,6 +1433,24 @@ input.field {
   color: rgb(var(--muted));
   font-variant-numeric: tabular-nums;
 }
+/* Which browser a link card opens in: quiet until it is wanted. */
+.link-browser {
+  background: rgb(var(--surface));
+  color: rgb(var(--muted));
+  border: 1px solid rgb(var(--border));
+  border-radius: 6px;
+  padding: 1px 4px;
+  font: inherit;
+  font-size: 11.5px;
+  max-width: 140px;
+  cursor: pointer;
+}
+.link-browser:hover,
+.link-browser:focus {
+  color: rgb(var(--text));
+  outline: none;
+  border-color: rgb(var(--accent) / 0.6);
+}
 .cmd-status.is-ok {
   color: #22c55e;
 }

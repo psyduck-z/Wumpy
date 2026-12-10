@@ -1,6 +1,8 @@
 import { shell } from 'electron'
 import { checkLink, searchUrl, type SearchEngine } from '@shared/links'
 import type { LinkResult } from '@shared/types'
+import type { BrowserInfo } from '@shared/browsers'
+import { startBrowser } from './browsers'
 
 /**
  * The one place in Wumpy that can reach the browser.
@@ -16,11 +18,24 @@ import type { LinkResult } from '@shared/types'
  * page". On Windows the string goes to the shell, which launches whatever program
  * has claimed the scheme.
  */
-export async function openLink(raw: string): Promise<LinkResult> {
+export async function openLink(raw: string, browser: BrowserInfo | null = null): Promise<LinkResult> {
   const check = checkLink(raw)
   if (!check.ok) {
     console.warn(`[wumpy] refused to open ${JSON.stringify(raw.slice(0, 120))}: ${check.why}`)
     return { opened: false, url: '', host: '', error: check.why ?? 'That link cannot be opened.' }
+  }
+
+  /* A browser of their choosing: the checked link, as its one argument. A
+     failure to start it falls through to the default browser rather than
+     leaving the page unopened. */
+  if (browser) {
+    try {
+      await startBrowser(browser, check.url)
+      console.log(`[wumpy] opened ${check.host} in ${browser.name}`)
+      return { opened: true, url: check.url, host: check.host, browser: browser.name }
+    } catch (err) {
+      console.warn(`[wumpy] ${browser.name} would not start (${err instanceof Error ? err.message : String(err)}): the default browser instead`)
+    }
   }
 
   try {
@@ -34,6 +49,6 @@ export async function openLink(raw: string): Promise<LinkResult> {
 }
 
 /** Opens a search for a query, in the engine the user chose. */
-export function openSearch(query: string, engine: SearchEngine): Promise<LinkResult> {
-  return openLink(searchUrl(query, engine))
+export function openSearch(query: string, engine: SearchEngine, browser: BrowserInfo | null = null): Promise<LinkResult> {
+  return openLink(searchUrl(query, engine), browser)
 }

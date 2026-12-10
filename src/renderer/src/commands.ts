@@ -135,6 +135,8 @@ export type CommandAction =
   | { kind: 'restart' }
   | { kind: 'version' }
   | { kind: 'image'; prompt: string }
+  /** `/browser`, `/browser <name>`, `/browser <site> <name|forget>` — which browser links open in (@shared/browsers). */
+  | { kind: 'browser'; site: string; name: string }
   /** `/extract <website or file> [as <name>]` — its code, saved as a skill (@shared/extract). */
   | { kind: 'extract'; where: string; name: string }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
@@ -428,6 +430,18 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
             kind: 'error',
             message: 'Give me a link or something to search for: `/open wikipedia.org`'
           }
+  },
+  {
+    name: 'browser',
+    aliases: ['browsers'],
+    hint: 'Which browser links open in — for every link, or for one site: /browser teams.microsoft.com edge',
+    arg: '[site] <browser> | <site> forget',
+    run: (arg) => {
+      const words = (arg ?? '').trim().split(/\s+/).filter(Boolean)
+      /* A first word with a dot in it, or localhost, is a site. */
+      if (words.length >= 1 && /\.|^localhost\b/i.test(words[0])) return { kind: 'browser', site: words[0], name: words.slice(1).join(' ') }
+      return { kind: 'browser', site: '', name: words.join(' ') }
+    }
   },
   {
     name: 'engine',

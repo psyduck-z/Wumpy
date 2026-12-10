@@ -86,8 +86,8 @@ export const Message = memo(function Message({
   onScreenCaptured?: (shot: Attachment) => void
   onDesktop?: (body: string) => Promise<DesktopResult>
   onDesktopDone?: (result: DesktopResult, after: Attachment | null) => void
-  onOpenLink?: (url: string) => Promise<LinkResult>
-  onOpenSearch?: (query: string) => Promise<LinkResult>
+  onOpenLink?: (url: string, browser?: string) => Promise<LinkResult>
+  onOpenSearch?: (query: string, browser?: string) => Promise<LinkResult>
   onOpened?: (result: LinkResult, messageId: string) => void
   linkMode?: LinkApproval
   searchEngine?: string

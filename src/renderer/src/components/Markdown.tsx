@@ -479,8 +479,8 @@ export interface MarkdownProps {
   onDesktop?: (body: string) => Promise<DesktopResult>
   /** Hands the outcome, and the screen afterwards, to the conversation. */
   onDesktopDone?: (result: DesktopResult, after: Attachment | null) => void
-  onOpenLink?: (url: string) => Promise<LinkResult>
-  onOpenSearch?: (query: string) => Promise<LinkResult>
+  onOpenLink?: (url: string, browser?: string) => Promise<LinkResult>
+  onOpenSearch?: (query: string, browser?: string) => Promise<LinkResult>
   onOpened?: (result: LinkResult, messageId: string) => void
   /** How much may happen without a click, and where searches go. */
   linkMode?: LinkApproval

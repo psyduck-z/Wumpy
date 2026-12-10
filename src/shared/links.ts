@@ -218,6 +218,8 @@ export function linkOpensItself(
 export interface LinkRequest {
   /** The reason line, which the card shows. */
   reason: string | null
+  /** A browser named for it - `in: edge` - when they asked for one. See @shared/browsers. */
+  browser?: string | null
   /** A query to search for, when the model asked for a search. */
   query: string | null
   /** A URL to open, when it asked for one directly. */
@@ -239,8 +241,10 @@ export function readLinkRequest(raw: string): LinkRequest {
     .map((l) => l.replace(/^\s*#+\s*/, '').trim())
     .filter(Boolean)
     .join(' ')
+  /* `in: edge` or `browser: firefox`, on a line of its own: the browser they named. */
+  const named = lines.map((l) => /^\s*(?:in|browser)\s*:\s*(.+?)\s*$/i.exec(l)?.[1]).find(Boolean) ?? null
   const body = lines
-    .filter((l) => !l.trim().startsWith('#'))
+    .filter((l) => !l.trim().startsWith('#') && !/^\s*(?:in|browser)\s*:/i.test(l))
     .map((l) => l.trim())
     .filter(Boolean)
 
@@ -262,12 +266,13 @@ export function readLinkRequest(raw: string): LinkRequest {
   if (search) {
     const query = search[1].trim()
     if (looksLikeUrl(query)) {
-      return { reason: reason || null, query: null, target: stripMarkdown(query) || null }
+      return { reason: reason || null, query: null, target: stripMarkdown(query) || null, browser: named }
     }
-    return { reason: reason || null, query: query || null, target: null }
+    return { reason: reason || null, query: query || null, target: null, browser: named }
   }
 
   return {
+    browser: named,
     reason: reason || null,
     query: null,
     // Markdown often arrives as <https://…> or [text](url); take the URL.

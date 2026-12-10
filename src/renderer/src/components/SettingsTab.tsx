@@ -35,6 +35,61 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange(next: boolean):
   )
 }
 
+/**
+ * Which browser links open in, and the sites that have their own.
+ *
+ * "Let me choose the specific browser, because some links only work in
+ * those browsers." The sites list is the answer to the reason: each one was
+ * chosen from a link card's browser picker, or with /browser.
+ */
+function LinkBrowsers({ settings, onPatch }: { settings: WumpySettings; onPatch(p: Partial<WumpySettings>): unknown }): React.JSX.Element {
+  const [list, setList] = useState<Array<{ id: string; name: string }>>([])
+  useEffect(() => {
+    let live = true
+    void window.wumpy.links.browsers(true).then((l) => live && setList(l)).catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+  const nameOf = (id: string): string => (id === 'system' ? 'the default browser' : (list.find((b) => b.id === id)?.name ?? `${id} (not on this computer)`))
+  const sites = Object.entries(settings.siteBrowsers ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  const chosen = settings.linkBrowser ?? ''
+  return (
+    <>
+      <Row
+        what="Links open in"
+        sub={chosen && !list.some((b) => b.id === chosen) && list.length ? `${chosen} is not on this computer: the default browser opens them here` : undefined}
+        cmd="/browser"
+      >
+        <select className="field" value={chosen} onChange={(e) => void onPatch({ linkBrowser: e.target.value })}>
+          <option value="">Default browser</option>
+          {list.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+          {chosen && !list.some((b) => b.id === chosen) && <option value={chosen}>{chosen}</option>}
+        </select>
+      </Row>
+      {sites.map(([site, id]) => (
+        <Row key={site} what={site} sub={`opens in ${nameOf(id)}`}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              const next = { ...(settings.siteBrowsers ?? {}) }
+              delete next[site]
+              void onPatch({ siteBrowsers: next })
+            }}
+          >
+            Forget
+          </button>
+        </Row>
+      ))}
+    </>
+  )
+}
+
 function Row({
   what,
   sub,
@@ -556,6 +611,7 @@ export function SettingsTab({
             ))}
           </div>
         </Row>
+        <LinkBrowsers settings={settings} onPatch={onPatch} />
         <Row what="Searches open in" cmd="/engine">
           <select className="field" value={engine} onChange={(e) => void onPatch({ searchEngine: e.target.value })}>
             {Object.entries(SEARCH_ENGINES).map(([id, e]) => (

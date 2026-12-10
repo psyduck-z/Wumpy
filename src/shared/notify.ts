@@ -267,7 +267,7 @@ export function wroteLine(result: WriteResult): string {
 
 export function openedLine(result: LinkResult): string {
   if (!result.opened) return `Could not open that — ${result.error ?? 'unknown error'}`
-  return `Opened \`${result.host}\` in your browser`
+  return `Opened \`${result.host}\` in ${result.browser ?? 'your browser'}`
 }
 
 /**

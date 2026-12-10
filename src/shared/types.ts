@@ -750,6 +750,18 @@ export interface WumpySettings {
   /** Which engine `/open` and a proposed search use. */
   searchEngine: string
   /**
+   * The browser links open in: an id from @shared/browsers (edge, chrome,
+   * firefox...), or '' for the system's default. "Let me choose the specific
+   * browser, because some links only work in those browsers."
+   */
+  linkBrowser: string
+  /**
+   * A browser per site, which beats linkBrowser: { "teams.microsoft.com": "edge" }.
+   * Covers the site's subdomains. Set from a link card's browser picker or
+   * `/browser <site> <browser>`.
+   */
+  siteBrowsers: Record<string, string>
+  /**
    * Which question the model list is sorted on: balanced, smarts or speed.
    *
    * Asked for as tabs - "one of them is on smartness, one is on speed, and
@@ -1236,6 +1248,8 @@ export const IPC = {
    */
   listenLog: 'listen:log',
   linkOpen: 'link:open',
+  browsersList: 'browsers:list',
+  browserSite: 'browsers:site',
   linkCheck: 'link:check',
   linkSearch: 'link:search',
   writeFile: 'write:file',
@@ -1468,6 +1482,8 @@ export interface Dictation {
 /** What came of trying to open a link. */
 export interface LinkResult {
   opened: boolean
+  /** The browser it went to, by name, when it was not simply the system's default. */
+  browser?: string
   /** The normalised URL, for the note in the transcript. */
   url: string
   /** The host as a browser resolves it, punycoded. */

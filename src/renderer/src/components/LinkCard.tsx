@@ -14,6 +14,26 @@ import { registerPending } from '../pending'
 import { claimOnce } from '../once'
 import { KIND_FAMILY } from '../kinds'
 import { KindMark } from './KindMark'
+import { browserFor, findBrowser, siteOf, SYSTEM_BROWSER } from '@shared/browsers'
+
+/**
+ * The browsers here and their choices, read once for every card: a chat
+ * with twenty links should not ask twenty times. Refreshed when a choice
+ * is made, so the next card shows it.
+ */
+type Browsers = { list: Array<{ id: string; name: string; exec: string[] }>; sites: Record<string, string>; chosen: string }
+let browsersOnce: Promise<Browsers> | null = null
+function loadBrowsers(): Promise<Browsers> {
+  browsersOnce ??= Promise.all([
+    window.wumpy.links.browsers().catch(() => []),
+    window.wumpy.settings.get().catch(() => null)
+  ]).then(([list, settings]) => ({
+    list: list.map((b) => ({ ...b, exec: [] })),
+    sites: settings?.siteBrowsers ?? {},
+    chosen: settings?.linkBrowser ?? ''
+  }))
+  return browsersOnce
+}
 
 /**
  * A page the model wants to open, and the button that allows it.
@@ -43,13 +63,13 @@ export function LinkCard({
   complete?: boolean
   mode: LinkApproval
   engine: string
-  onOpen(url: string): Promise<LinkResult>
-  onSearch(query: string): Promise<LinkResult>
+  onOpen(url: string, browser?: string): Promise<LinkResult>
+  onSearch(query: string, browser?: string): Promise<LinkResult>
   /** Reports back so the transcript records what was opened. */
   onOpened(result: LinkResult, messageId: string): void
   messageId: string
 }): React.JSX.Element {
-  const { reason, query, target } = readLinkRequest(raw)
+  const { reason, query, target, browser: named } = readLinkRequest(raw)
 
   // A search is checked against the URL this app would build, not the query, so
   // the card describes the page that will actually open.
@@ -58,16 +78,39 @@ export function LinkCard({
   )
   const source = query ? 'search' : 'model'
 
+  /*
+   * Which browser: the one they named for this link, else the site's own,
+   * else their choice, else the system default. Changing it here is a
+   * choice for the whole site - "some links only work in those browsers" -
+   * and, once the page has opened, opens it again in the new one.
+   */
+  const [browsers, setBrowsers] = useState<Browsers | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    void loadBrowsers().then((b) => live && setBrowsers(b))
+    return () => {
+      live = false
+    }
+  }, [])
+  const namedId = named && browsers ? (/^(default|system)/i.test(named) ? SYSTEM_BROWSER : (findBrowser(named, browsers.list)?.id ?? '')) : ''
+  const browserId = picked ?? (browsers && check.ok ? browserFor(check.url, browsers.sites, browsers.chosen, namedId) : '')
+  const [openedIn, setOpenedIn] = useState<string | null>(null)
+
   const [state, setState] = useState<'idle' | 'opening' | 'done' | 'skipped' | 'failed'>('idle')
   const [error, setError] = useState<string | null>(null)
   const opened = useRef(false)
 
-  const go = async (): Promise<void> => {
-    if (!claimOnce(`open:${messageId}:${check.url}`)) return
+  const go = async (again = false, inBrowser = browserId): Promise<void> => {
+    if (!claimOnce(`open:${messageId}:${check.url}`) && !again) return
     opened.current = true
     setState('opening')
-    const result = query ? await onSearch(query) : await onOpen(check.url)
+    /* The card's choice, worked out from the same rules main reads; main
+       still decides whether that browser is here at all. */
+    const asked = inBrowser || ''
+    const result = query ? await onSearch(query, asked) : await onOpen(check.url, asked)
     if (result.opened) {
+      setOpenedIn(result.browser ?? null)
       setState('done')
     } else {
       setState('failed')
@@ -78,7 +121,8 @@ export function LinkCard({
 
   // Opening by itself, when the mode allows it. Only once the fence has closed:
   // a half-written URL is a different URL.
-  const itself = complete && linkOpensItself(check, source, mode)
+  /* Waits for the browsers to be known, so it opens where it should the first time. */
+  const itself = complete && browsers !== null && linkOpensItself(check, source, mode)
   useEffect(() => {
     if (!itself || state !== 'idle' || opened.current) return
     void go()
@@ -132,8 +176,34 @@ export function LinkCard({
             </button>
           </>
         )}
+        {check.ok && browsers && browsers.list.length > 0 && state !== 'skipped' && (
+          <select
+            className="link-browser"
+            aria-label={`Browser for ${siteOf(check.url)}`}
+            title={`Which browser opens ${siteOf(check.url)}. Changing it keeps the choice for this site.`}
+            value={browserId || SYSTEM_BROWSER}
+            onChange={(e) => {
+              const id = e.target.value
+              setPicked(id)
+              /* The site's own from now on; back to plain default forgets it. */
+              const site = siteOf(check.url)
+              const forget = id === SYSTEM_BROWSER && !browsers.chosen
+              void window.wumpy.links.siteBrowser(site, forget ? '' : id).then((sites) => {
+                browsersOnce = Promise.resolve({ ...browsers, sites })
+              })
+              if (state === 'done' || state === 'failed') void go(true, id)
+            }}
+          >
+            <option value={SYSTEM_BROWSER}>Default browser</option>
+            {browsers.list.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        )}
         {state === 'opening' && <span className="cmd-status">opening…</span>}
-        {state === 'done' && <span className="cmd-status">opened in your browser</span>}
+        {state === 'done' && <span className="cmd-status">opened in {openedIn ?? 'your browser'}</span>}
         {state === 'skipped' && <span className="cmd-status">skipped</span>}
       </div>
 

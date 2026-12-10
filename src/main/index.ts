@@ -127,6 +127,8 @@ import { MENTOR_PROMPT, parseReview, type ReflectReview } from '@shared/reflect'
 import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
 import { extractSite } from './extract'
+import { listBrowsers } from './browsers'
+import { browserFor, findBrowser, siteOf, SYSTEM_BROWSER, type BrowserInfo } from '@shared/browsers'
 import { runPlan, visibleElements } from './input'
 import { LinuxDesktop } from './linuxdesktop'
 import { aimShortcuts, readPlan, toImage } from '@shared/steps'
@@ -151,7 +153,7 @@ import {
   siblingModel
 } from '@shared/cloud'
 import type { CloudModel, ProviderId } from '@shared/cloud'
-import { checkLink, DEFAULT_ENGINE, isSearchEngine } from '@shared/links'
+import { checkLink, DEFAULT_ENGINE, isSearchEngine, searchUrl } from '@shared/links'
 import { POLISH_PROMPT, polishAcceptable, tidyTranscript } from '@shared/dictation'
 import { captureConsole, log, logPath } from './log'
 import { captureScreen, closeUp, lastLook, lastShot } from './screen'
@@ -2146,11 +2148,39 @@ function registerIpc(): void {
    * renderer's own check is for telling the user what will happen, not for
    * deciding, because the renderer is downstream of model output.
    */
-  ipcMain.handle(IPC.linkOpen, async (_e, raw: string) => {
+  /**
+   * The browser for this link: what was asked for, else the site's own,
+   * else their choice, else the system default (null). A choice this
+   * computer does not have is the default too - their settings travel
+   * between devices, and not every device has every browser.
+   */
+  async function browserForLink(url: string, asked = ''): Promise<BrowserInfo | null> {
+    const list = await listBrowsers()
+    const askedFor = asked === SYSTEM_BROWSER ? SYSTEM_BROWSER : asked ? (findBrowser(asked, list)?.id ?? '') : ''
+    const id = browserFor(url, settings.get('siteBrowsers') ?? {}, settings.get('linkBrowser') ?? '', askedFor)
+    return id && id !== SYSTEM_BROWSER ? (list.find((b) => b.id === id) ?? null) : null
+  }
+
+  ipcMain.handle(IPC.browsersList, async (_e, fresh?: boolean) => {
+    const list = await listBrowsers(fresh === true)
+    return list.map((b) => ({ id: b.id, name: b.name }))
+  })
+  /** A site's own browser - '' forgets it - from a link card's picker or /browser. */
+  ipcMain.handle(IPC.browserSite, (_e, site: string, id: string) => {
+    const key = siteOf(String(site ?? ''))
+    if (!key) return settings.get('siteBrowsers')
+    const rules = { ...(settings.get('siteBrowsers') ?? {}) }
+    if (id) rules[key] = String(id)
+    else delete rules[key]
+    settings.patch({ siteBrowsers: rules })
+    return rules
+  })
+
+  ipcMain.handle(IPC.linkOpen, async (_e, raw: string, asked?: string) => {
     if (!settings.get('browserEnabled')) {
       return { opened: false, url: '', host: '', error: 'Opening pages is turned off in settings.' }
     }
-    const result = await openLink(raw)
+    const result = await openLink(raw, await browserForLink(String(raw ?? ''), String(asked ?? '')))
     /* The host, which is what the card showed and what somebody would
        recognise. Never the full URL: a link can carry a session token in
        its query string, and this file is not the place for one. */
@@ -2158,12 +2188,13 @@ function registerIpc(): void {
     return result
   })
 
-  ipcMain.handle(IPC.linkSearch, async (_e, query: string) => {
+  ipcMain.handle(IPC.linkSearch, async (_e, query: string, asked?: string) => {
     if (!settings.get('browserEnabled')) {
       return { opened: false, url: '', host: '', error: 'Opening pages is turned off in settings.' }
     }
     const engine = settings.get('searchEngine')
-    const result = await openSearch(query, isSearchEngine(engine) ? engine : DEFAULT_ENGINE)
+    const url = searchUrl(query, isSearchEngine(engine) ? engine : DEFAULT_ENGINE)
+    const result = await openSearch(query, isSearchEngine(engine) ? engine : DEFAULT_ENGINE, await browserForLink(url, String(asked ?? '')))
     if (result.opened) journal.add('search', `${query} (in ${result.host})`)
     return result
   })

@@ -56,6 +56,9 @@ export const SHARED_KEYS = [
   'browserEnabled',
   'screenEnabled',
   'searchEngine',
+  /* By the same id on every device, so they mean the same browser everywhere. */
+  'linkBrowser',
+  'siteBrowsers',
   'modelOrder',
   'autoRank',
   'rankEveryMin'

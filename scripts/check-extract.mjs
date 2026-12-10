@@ -93,7 +93,7 @@ check('the store keeps the code list on every save', /keepSource\(body, source\.
 check('and removes the code with the skill', /rmSync\(join\(this\.dir, name, 'source'\)/.test(read('src/main/skills.ts')), true)
 check('a page on the web is also loaded after its scripts run', /rendered\.html/.test(read('src/main/extract.ts')), true)
 check('in a hidden, muted window that opens nothing', /show: false/.test(read('src/main/extract.ts')) && /setAudioMuted\(true\)/.test(read('src/main/extract.ts')) && /action: 'deny'/.test(read('src/main/extract.ts')), true)
-check('the model knows it can', /\/extract <website or file>/.test(read('src/shared/assistant.ts')), true)
+check('the model knows it can', /\/extract <site>/.test(read('src/shared/assistant.ts')), true)
 
 console.log(`\n${count - failed}/${count} extract checks correct`)
 process.exit(failed === 0 ? 0 : 1)

@@ -384,9 +384,13 @@ const api = {
   },
   links: {
     /** Opens a page. The main process checks it again before anything happens. */
-    open: (url: string): Promise<LinkResult> => ipcRenderer.invoke(IPC.linkOpen, url),
+    open: (url: string, browser?: string): Promise<LinkResult> => ipcRenderer.invoke(IPC.linkOpen, url, browser ?? ''),
     /** Opens a search for a query, in whichever engine is configured. */
-    search: (query: string): Promise<LinkResult> => ipcRenderer.invoke(IPC.linkSearch, query),
+    search: (query: string, browser?: string): Promise<LinkResult> => ipcRenderer.invoke(IPC.linkSearch, query, browser ?? ''),
+    /** The browsers on this computer, by the id they share across devices. See shared/browsers.ts. */
+    browsers: (fresh?: boolean): Promise<Array<{ id: string; name: string }>> => ipcRenderer.invoke(IPC.browsersList, fresh === true),
+    /** A site's own browser; '' forgets it. Resolves to every site's. */
+    siteBrowser: (site: string, id: string): Promise<Record<string, string>> => ipcRenderer.invoke(IPC.browserSite, site, id),
     /** Describes a link so the card can show where it goes, without opening it. */
     check: (url: string): Promise<LinkCheck> => ipcRenderer.invoke(IPC.linkCheck, url)
   },

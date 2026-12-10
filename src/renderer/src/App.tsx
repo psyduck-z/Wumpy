@@ -148,6 +148,7 @@ import { Toast } from './components/Toast'
 import { forgetActions, record } from './ledger'
 import { matchIntent } from './intents'
 import { AUTO_RUN_LIMIT, autoRunEligible } from './autorun'
+import { findBrowser, siteOf, SYSTEM_BROWSER } from '@shared/browsers'
 import {
   circlingNote,
   screenPrint,
@@ -1346,8 +1347,8 @@ function namedControls(shot: Attachment): string[] {
    */
   const linkMode: LinkApproval = settings?.approvalMode ?? 'manual'
 
-  const openLink = useCallback((url: string) => window.wumpy.links.open(url), [])
-  const openSearch = useCallback((query: string) => window.wumpy.links.search(query), [])
+  const openLink = useCallback((url: string, browser?: string) => window.wumpy.links.open(url, browser), [])
+  const openSearch = useCallback((query: string, browser?: string) => window.wumpy.links.search(query, browser), [])
 
   /**
    * Records what was opened, in the transcript rather than back to the model.
@@ -2552,6 +2553,53 @@ function namedControls(shot: Attachment): string[] {
             ].join(NEWLINE),
             false,
             'rank'
+          )
+          return
+        }
+        case 'browser': {
+          const list = await window.wumpy.links.browsers(true).catch(() => [])
+          const current = await window.wumpy.settings.get()
+          const nameOf = (id: string): string => (!id || id === SYSTEM_BROWSER ? 'the default browser' : (list.find((b) => b.id === id)?.name ?? id))
+          const wanted = action.name.trim()
+          const isDefault = /^(default|system|normal)\b/i.test(wanted)
+          const found = wanted && !isDefault && !/^(forget|remove|clear|off)$/i.test(wanted) ? findBrowser(wanted, list.map((b) => ({ ...b, exec: [] }))) : null
+          if (wanted && !isDefault && !found && !/^(forget|remove|clear|off)$/i.test(wanted)) {
+            const say = `There is no ${wanted} on this computer. ${list.length ? `It has ${list.map((b) => b.name).join(', ')}.` : 'Wumpy found no browsers here, so links open in the default one.'}`
+            chat.note(say)
+            tell(say)
+            return
+          }
+          if (action.site) {
+            const site = siteOf(action.site)
+            if (!wanted) {
+              const id = current.siteBrowsers?.[site]
+              chat.note(id ? `${site} opens in ${nameOf(id)}.` : `${site} has no browser of its own: it opens in ${nameOf(current.linkBrowser)}.`)
+              return
+            }
+            /* Default for a site means the system's, which only needs keeping when they chose another for everything. */
+            const id = found ? found.id : isDefault && current.linkBrowser ? SYSTEM_BROWSER : ''
+            await window.wumpy.links.siteBrowser(site, id)
+            const said = id ? `Links to ${site} open in ${nameOf(id)} from now on.` : `Forgot ${site}: it opens in ${nameOf(current.linkBrowser)} like everything else.`
+            chat.note(said)
+            tell(said)
+            return
+          }
+          if (wanted) {
+            await patch({ linkBrowser: found ? found.id : '' })
+            const said = `Links open in ${found ? found.name : 'the default browser'} from now on.`
+            chat.note(said)
+            tell(said)
+            return
+          }
+          const sites = Object.entries(current.siteBrowsers ?? {})
+          chat.note(
+            [
+              `Links open in **${nameOf(current.linkBrowser)}**.`,
+              ...(sites.length ? ['', 'Sites with their own:', ...sites.map(([site, id]) => `- ${site} → ${nameOf(id)}`)] : []),
+              '',
+              `Browsers here: ${list.length ? list.map((b) => b.name).join(', ') : 'none found, so the default one'}.`,
+              '`/browser <name>` for every link · `/browser <site> <name>` for one site · `/browser <site> forget`'
+            ].join(NEWLINE)
           )
           return
         }
