@@ -22,7 +22,7 @@ import {
   type Skill,
   type SkillSummary
 } from '@shared/skills'
-import { extractName, keepSource, sourceSection, starterSkill, type SavedFile } from '@shared/extract'
+import { extractName, keepSource, readTarget, REPLICA_MARK, REPLICA_PAGE, replicaName, replicaSkill, replicaWhy, sourceSection, starterSkill, type SavedFile } from '@shared/extract'
 import type { Extracted, Posing } from './extract'
 
 /** More than anyone writes by hand; a cap so a runaway loop cannot fill the facts. */
@@ -38,6 +38,8 @@ export interface ExtractResult {
   title: string
   files: SavedFile[]
   excerpt: string
+  /** Its code could not be had, so the model is to rebuild it: why not. */
+  replica?: string
 }
 
 /** Which shipped skills have been put in the folder, and what each said then. */
@@ -183,11 +185,13 @@ export class SkillStore {
   }
 
   /** Makes or replaces one; an empty body removes it. */
-  save(raw: { name: string; description?: string; triggers?: string[]; body: string; argumentHint?: string; aliases?: string[] }): {
+  save(raw: { name: string; description?: string; triggers?: string[]; body: string; argumentHint?: string; aliases?: string[]; page?: string }): {
     ok: boolean
     why: string
     name: string
     did: 'saved' | 'replaced' | 'removed'
+    /** Where a rebuild's page was saved, when this save brought one. */
+    page?: string
   } {
     const name = skillName(raw?.name ?? '')
     if (!name) return { ok: false, why: 'A skill needs a name.', name: '', did: 'saved' }
@@ -215,6 +219,7 @@ export class SkillStore {
         return { ok: false, why: `There are already ${MAX_SKILLS} skills.`, name, did: 'saved' }
       }
       const triggers = (raw.triggers ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean)
+      const page = this.keepPage(name, raw.page ?? '')
       const source = this.sourceOf(name)
       const text = skillFile({
         name,
@@ -228,10 +233,79 @@ export class SkillStore {
       const file = existing ?? join(this.dir, name, 'SKILL.md')
       mkdirSync(join(file, '..'), { recursive: true })
       writeAtomic(file, text)
-      return { ok: true, why: '', name, did: existing ? 'replaced' : 'saved' }
+      return { ok: true, why: '', name, did: existing ? 'replaced' : 'saved', ...(page ? { page } : {}) }
     } catch (err) {
       return { ok: false, why: `Could not save it: ${(err as Error)?.name ?? 'unknown error'}`, name, did: 'saved' }
     }
+  }
+
+  /**
+   * A rebuild's page, from the answer that saved its skill: only for a
+   * skill made as a rebuild (its mark is there), so a page in an answer
+   * never lands in an ordinary skill. Later saves with a page replace it -
+   * "make it closer to the real one" works on the same file.
+   */
+  private keepPage(name: string, page: string): string {
+    const folder = join(this.dir, name, 'source')
+    if (!page.trim() || !existsSync(join(folder, REPLICA_MARK))) return ''
+    try {
+      const file = join(folder, REPLICA_PAGE)
+      writeAtomic(file, page.endsWith('\n') ? page : `${page}\n`)
+      const files: SavedFile[] = [{ path: REPLICA_PAGE, bytes: Buffer.byteLength(page), from: 'rebuilt by Wumpy' }]
+      writeAtomic(join(folder, '.files.json'), JSON.stringify({ files }, null, 2))
+      return file
+    } catch {
+      return ''
+    }
+  }
+
+  /**
+   * A file:// link to a rebuilt page, as the chat's note gives it: the path
+   * when it is exactly one (its folder marked as a rebuild), else ''.
+   */
+  rebuiltPage(url: string): string {
+    if (!/^file:\/\//i.test(url)) return ''
+    let path: string
+    try {
+      path = decodeURIComponent(new URL(url).pathname).replace(/^\/([a-z]:)/i, '$1')
+    } catch {
+      return ''
+    }
+    const m = /[\\/]([a-z0-9-]+)[\\/]source[\\/]index\.html$/i.exec(path)
+    if (!m) return ''
+    const file = join(this.dir, m[1], 'source', REPLICA_PAGE)
+    const same = (a: string, b: string): boolean => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
+    return same(file, path) && existsSync(join(this.dir, m[1], 'source', REPLICA_MARK)) && existsSync(file) ? file : ''
+  }
+
+  /**
+   * Starts a rebuild of something whose code cannot be had: its folder,
+   * marked as a rebuild, and a starter skill saying so. The model writes
+   * the page; keepPage saves it with the skill.
+   */
+  replica(where: string, asked: string, why: string): ExtractResult {
+    const fail = (w: string): ExtractResult => ({ ok: false, why: w, name: '', folder: '', title: '', files: [], excerpt: '' })
+    let name = replicaName(asked, where)
+    if (!asked.trim()) {
+      const base = name
+      for (let i = 2; this.fileOf(name); i++) name = `${base.slice(0, 37)}-${i}`
+    }
+    if (!this.fileOf(name) && this.list().length >= MAX_SKILLS) return fail(`There are already ${MAX_SKILLS} skills.`)
+    const folder = join(this.dir, name, 'source')
+    try {
+      /* Over an earlier extraction of the same name: the old code is not this. */
+      if (existsSync(folder) && !existsSync(join(folder, REPLICA_MARK))) rmSync(folder, { recursive: true, force: true })
+      mkdirSync(folder, { recursive: true })
+      writeAtomic(join(folder, REPLICA_MARK), JSON.stringify({ where, why, at: Date.now() }, null, 2))
+    } catch (err) {
+      return fail(`Could not make its folder: ${(err as Error)?.name ?? 'unknown error'}`)
+    }
+    /* A rebuild already saved keeps its page and the skill the model wrote. */
+    if (!existsSync(join(folder, REPLICA_PAGE)) || !this.fileOf(name)) {
+      const saved = this.save(replicaSkill({ name, where, folder, why, when: new Date().toDateString() }))
+      if (!saved.ok) return fail(saved.why)
+    }
+    return { ok: true, why: '', name, folder, title: where, files: [], excerpt: '', replica: why }
   }
 
   /** An extracted site's saved code, when this skill has some: where, and the section that lists it. */
@@ -258,16 +332,26 @@ export class SkillStore {
     /* main/extract.ts's extractSite, passed in: it needs Electron, and this does not. */
     fetchSite: (where: string, folder: string, cwd: string, as: Posing | null) => Promise<Extracted>,
     /* The browser to be served the page as, when one was asked for or the site has one. */
-    as: Posing | null = null
+    as: Posing | null = null,
+    /* Rebuild it without trying to fetch it: /replicate. */
+    rebuild = false
   ): Promise<ExtractResult> {
     this.seed()
+    /*
+     * What has no code to fetch is rebuilt instead: a browser's own page
+     * (chrome://dino), a site that will not hand its page over, a thing
+     * described in words. A local file that is not there is a typo, and
+     * says so - there is nothing to rebuild it from.
+     */
+    const target = readTarget(where)
+    if (rebuild || !target || target.kind === 'internal') return this.replica(where, asked, replicaWhy(target, ''))
     const fail = (why: string): ExtractResult => ({ ok: false, why, name: '', folder: '', title: '', files: [], excerpt: '' })
     if (!asked.trim() && this.list().length >= MAX_SKILLS) return fail(`There are already ${MAX_SKILLS} skills.`)
     /* Fetched into a scratch folder first: the name can come from the page's title. */
     const scratch = join(this.dir, `.extracting-${Date.now().toString(36)}`)
     try {
       const got = await fetchSite(where, scratch, cwd, as)
-      if (!got.ok) return fail(got.why ?? 'Could not extract it.')
+      if (!got.ok) return target.kind === 'url' ? this.replica(where, asked, replicaWhy(target, got.why ?? '')) : fail(got.why ?? 'Could not extract it.')
       let name = extractName(asked, got.title, got.where)
       if (!asked.trim()) {
         const base = name

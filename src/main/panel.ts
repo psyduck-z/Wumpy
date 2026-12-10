@@ -64,6 +64,13 @@ export class Panel {
   /** Called each time the panel is brought up for the user (main/index.ts preloads a local model). */
   onShown?: () => void
 
+  /**
+   * The one kind of local file a link in the panel may open: a page Wumpy
+   * rebuilt (main/skills.ts), checked by main. Anything else file:// is
+   * still refused by openLink.
+   */
+  ownPage: (url: string) => boolean = () => false
+
   constructor(private readonly settings: SettingsStore) {}
 
   /**
@@ -348,6 +355,7 @@ export class Panel {
      * anything that is not http or https.
      */
     this.window.webContents.setWindowOpenHandler(({ url }) => {
+      if (this.ownPage(url)) return { action: 'deny' }
       void openLink(url)
       return { action: 'deny' }
     })
@@ -357,6 +365,7 @@ export class Panel {
       const page = process.env.ELECTRON_RENDERER_URL
       if (page && url.startsWith(page)) return
       e.preventDefault()
+      if (this.ownPage(url)) return
       void openLink(url)
     })
 

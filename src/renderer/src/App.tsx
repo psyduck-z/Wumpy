@@ -3243,9 +3243,9 @@ function namedControls(shot: Attachment): string[] {
            * the starter is still a working skill.
            */
           const asked = action.browser ? ` as ${browserName(action.browser)}` : ''
-          const id = chat.liveNote(`Extracting ${action.where}${asked}…`)
-          tell('Extracting it now.')
-          const r = await window.wumpy.skills.extract(action.where, action.name, action.browser).catch((err: unknown) => ({
+          const id = chat.liveNote(action.rebuild ? `Rebuilding ${action.where}…` : `Extracting ${action.where}${asked}…`)
+          tell(action.rebuild ? 'Rebuilding it now.' : 'Extracting it now.')
+          const r = await window.wumpy.skills.extract(action.where, action.name, action.browser, action.rebuild === true).catch((err: unknown) => ({
             ok: false,
             why: err instanceof Error ? err.message : String(err),
             name: '',
@@ -3253,11 +3253,34 @@ function namedControls(shot: Attachment): string[] {
             title: '',
             files: [],
             excerpt: '',
-            as: undefined as string | undefined
+            as: undefined as string | undefined,
+            replica: undefined as string | undefined
           }))
           if (!r.ok) {
             chat.update(id, `Could not extract ${action.where}: ${r.why}`)
             tell(`Could not extract it. ${r.why}`)
+            return
+          }
+          if (r.replica) {
+            /*
+             * "chrome://dino has no index.html, so it failed - replicate it
+             * as closely as possible, for local purposes." No code to copy,
+             * so the model rebuilds it: one page that works offline, saved
+             * with the skill by saves.ts (pageIn) when the answer is done.
+             */
+            chat.unnote(id)
+            const rebuilt = chat.send(
+              `Rebuild ${action.where} as closely as you can, as a working copy that runs offline. ` +
+                `${action.rebuild ? '' : 'Start with one line saying its code could not be fetched, so this is a rebuild: '}${r.replica} ` +
+                `Write the whole page as ONE self-contained HTML file in a single \`\`\`html block - its CSS and JavaScript inline, ` +
+                'no outside links, scripts, fonts or images (draw pictures with CSS, SVG or canvas). Match the real one: its layout, colours, ' +
+                'text, sizes, and how it behaves - every control, key and animation working, not a mock-up. If you do not know what it ' +
+                `looks like, say so in one line and ask me to describe it instead of inventing one. Then save the skill "${r.name}" with a ` +
+                `<skill name="${r.name}"> tag in the same answer: what it is, how to open and use the page, and that it is a rebuild, not ` +
+                `the original code. The page is saved as ${r.folder}/index.html with the skill.`,
+              raw.trim()
+            )
+            if (!rebuilt) chat.note(`Made the skill \`/${r.name}\` for the rebuild of ${action.where}; ask me to rebuild it once this reply is done.`)
             return
           }
           const saved = `Saved **${r.title}**${r.as ? `, as ${r.as} is served it,` : ''} as the skill \`/${r.name}\`: ${r.files.length} file${r.files.length === 1 ? '' : 's'} of its code in \`${r.folder}\`.`

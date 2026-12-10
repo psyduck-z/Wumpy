@@ -205,6 +205,33 @@ check('a skill can carry its argument hint', store.save({ name: 'standup', body:
   rmSync(join(dir, 'skills', kept), { recursive: true, force: true })
 }
 
+/*
+ * A rebuild: "chrome://dino has no index.html, so it failed - replicate it
+ * as closely as possible, for local purposes."
+ */
+{
+  const page = '<!DOCTYPE html><html><body><canvas></canvas><script>/* game */</script></body></html>'
+  let fetched = 0
+  const fetchFails = async () => { fetched++; return { ok: false, why: 'Could not load https://blocked.example/: it did not answer, or answered with an error.', title: '', where: '', files: [], design: {}, excerpt: '' } }
+  const internal = await store.extract('chrome://dino', '', dir, fetchFails)
+  check('a browser page is rebuilt, never fetched', [internal.ok, internal.name, fetched, /built into the browser/.test(internal.replica ?? '')], [true, 'chrome-dino', 0, true])
+  check('with a starter skill there at once', /rebuilt/i.test(store.get('chrome-dino')?.body ?? ''), true)
+  const blocked = await store.extract('https://blocked.example/', '', dir, fetchFails)
+  check('a site that will not be fetched is rebuilt instead', [blocked.ok, blocked.name, fetched, /could not be fetched/.test(blocked.replica ?? '')], [true, 'blocked', 1, true])
+  check('a local file that is not there still fails', (await store.extract('~/no/such/page.html', '', dir, async () => ({ ok: false, why: 'There is no page there.' }))).ok, false)
+  const saved = store.save({ name: 'chrome-dino', description: 'The rebuild', triggers: ['dino'], body: 'Open the page.', page })
+  check('the answer\'s page is saved with its skill', [saved.ok, Boolean(saved.page), readFileSync(join(dir, 'skills', 'chrome-dino', 'source', 'index.html'), 'utf8').trim()], [true, true, page])
+  check('and the skill lists it', /index\.html/.test(store.get('chrome-dino')?.body ?? ''), true)
+  check('a page never lands in an ordinary skill', [Boolean(store.save({ name: 'plain-one', body: 'Hi.', page }).page), existsSync(join(dir, 'skills', 'plain-one', 'source'))], [false, false])
+  const url = pathToFileURL(join(dir, 'skills', 'chrome-dino', 'source', 'index.html')).href
+  check('its link opens it', store.rebuiltPage(url), join(dir, 'skills', 'chrome-dino', 'source', 'index.html'))
+  check('no other file does', [store.rebuiltPage(pathToFileURL(join(dir, 'skills', 'plain-one', 'SKILL.md')).href), store.rebuiltPage('file:///etc/passwd'), store.rebuiltPage('https://x.com/a/source/index.html')], ['', '', ''])
+  const again = await store.extract('chrome://dino', 'chrome dino', dir, fetchFails, null, true)
+  check('rebuilding it again keeps the page it has', [again.name, existsSync(join(dir, 'skills', 'chrome-dino', 'source', 'index.html'))], ['chrome-dino', true])
+  for (const n of ['chrome-dino', 'blocked', 'plain-one']) store.save({ name: n, body: '' })
+  check('and removing it takes the page with it', existsSync(join(dir, 'skills', 'chrome-dino')), false)
+}
+
 /* As commands. */
 {
   const grill = S.parseSkill('grill', B.BUILTIN_SKILLS.grill)

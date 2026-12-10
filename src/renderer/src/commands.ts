@@ -138,7 +138,7 @@ export type CommandAction =
   /** `/browser`, `/browser <name>`, `/browser <site> <name|forget>` — which browser links open in (@shared/browsers). */
   | { kind: 'browser'; site: string; name: string }
   /** `/extract <website or file> [as <name>]` — its code, saved as a skill (@shared/extract). */
-  | { kind: 'extract'; where: string; name: string; browser: string }
+  | { kind: 'extract'; where: string; name: string; browser: string; rebuild?: boolean }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -1004,6 +1004,24 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
             message:
               'Usage: `/extract <website or file>`, for example `/extract example.com`, `/extract localhost:3000` or `/extract ~/site/index.html`. ' +
               'Put a browser first to be served the page as that browser: `/extract edge <url>`. Add `as <name>` to name the skill.'
+          }
+    }
+  },
+  {
+    name: 'replicate',
+    aliases: ['rebuild', 'recreate'],
+    hint: 'Rebuild a page whose code can’t be fetched (chrome://dino, a site that blocks it, or one you describe) as a working offline copy, saved as a skill',
+    arg: '<page, address or description> [as <name>]',
+    argRequired: true,
+    run: (arg) => {
+      const { where, name } = readExtractArgs(arg ?? '')
+      return where
+        ? { kind: 'extract', where, name, browser: '', rebuild: true }
+        : {
+            kind: 'error',
+            message:
+              'Usage: `/replicate <page>`, for example `/replicate chrome://dino`, `/replicate example.com` or `/replicate a pomodoro timer page`. ' +
+              'Add `as <name>` to name the skill. `/extract` fetches the real code when it can, and rebuilds it when it can’t.'
           }
     }
   },

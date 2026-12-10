@@ -3534,7 +3534,7 @@ ${command}`
     return skills.dir
   })
 
-  ipcMain.handle(IPC.skillExtract, async (_e, where: string, name: string, browser?: string) => {
+  ipcMain.handle(IPC.skillExtract, async (_e, where: string, name: string, browser?: string, rebuild?: boolean) => {
     /* As the browser asked for, else the one the site opens in (a site set
        to Edge extracts as Edge), else Chrome: a page fetched as Electron is
        sometimes refused, and Chrome is what most sites are built for. */
@@ -3545,10 +3545,10 @@ ${command}`
     const asId = id && id !== SYSTEM_BROWSER ? id : 'chrome'
     const ua = userAgentFor(asId, { platform: process.platform, chrome: process.versions.chrome })
     const as = target?.kind === 'url' ? { name: browserName(asId), ...ua } : null
-    const r = await skills.extract(String(where ?? ''), String(name ?? ''), settings.get('shellCwd') || homedir(), extractSite, as)
-    log(`[skills] extract ${String(where).slice(0, 120)}${as ? ` as ${as.name}` : ''}: ${r.ok ? `${r.name}, ${r.files.length} files` : r.why}`)
+    const r = await skills.extract(String(where ?? ''), String(name ?? ''), settings.get('shellCwd') || homedir(), extractSite, as, rebuild === true)
+    log(`[skills] extract ${String(where).slice(0, 120)}${as ? ` as ${as.name}` : ''}: ${r.ok ? (r.replica ? `${r.name}, to rebuild: ${r.replica}` : `${r.name}, ${r.files.length} files`) : r.why}`)
     if (r.ok) {
-      journal.add('skill', `${r.name}: extracted from ${where}`)
+      journal.add('skill', `${r.name}: ${r.replica ? 'to be rebuilt' : 'extracted'} from ${where}`)
       panel.send(IPC.skillsChanged, null)
       syncSoon()
     }
@@ -3557,9 +3557,9 @@ ${command}`
 
   ipcMain.handle(
     IPC.skillSave,
-    (_e, req: { name: string; description?: string; triggers?: string[]; body: string; argumentHint?: string; aliases?: string[] }) => {
+    (_e, req: { name: string; description?: string; triggers?: string[]; body: string; argumentHint?: string; aliases?: string[]; page?: string }) => {
       const result = skills.save(req)
-      if (result.ok) journal.add('skill', `${result.name}: ${result.did}`)
+      if (result.ok) journal.add('skill', `${result.name}: ${result.did}${result.page ? ', with its rebuilt page' : ''}`)
       if (result.ok) syncSoon()
       return result
     }
@@ -3990,6 +3990,12 @@ void app.whenReady().then(async () => {
     journal.add('limit', `${PROVIDERS[provider].label}: ${note || 'refused for quota'}`)
   )
   panel = new Panel(settings)
+  /* A rebuilt page's [open it] link: shown in their default browser. */
+  panel.ownPage = (url) => {
+    const page = skills.rebuiltPage(url)
+    if (page) void shell.openPath(page)
+    return Boolean(page)
+  }
   /* "Preload the model": Wumpy brought up is a message coming, so a local
      model Ollama let go (half an hour idle, or another one loaded since)
      starts loading while it is typed, not after it is sent. */

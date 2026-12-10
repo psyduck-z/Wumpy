@@ -18,7 +18,7 @@ import type {
   WriteResult,
   WriteTarget
 } from '@shared/types'
-import ReactMarkdown, { type Components, type Options } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { gameWritten, heldForAgent, withoutRetypedCode } from '@shared/agents'
@@ -239,6 +239,18 @@ function readTagged(children: ReactNode, tag: string): string | null {
         ? props.children.filter((c) => typeof c === 'string').join('')
         : ''
   return raw.trim() || null
+}
+
+/**
+ * Links as react-markdown keeps them (web, mail), and one kind of local
+ * file: a page Wumpy rebuilt, `.../skills/<name>/source/index.html`, which
+ * the note after a rebuild links to. Main opens it only after checking it
+ * is exactly that (main/skills.ts rebuiltPage); every other file:// link
+ * is still blanked here and refused there.
+ */
+export function keepUrl(url: string): string {
+  if (/^file:\/\/\/[^?#]*\/skills\/[a-z0-9-]+\/source\/index\.html$/i.test(url)) return url
+  return defaultUrlTransform(url)
 }
 
 /** Pulls the body out of a `wumpy-write` block. */
@@ -790,6 +802,7 @@ export const Markdown = memo(function Markdown({
       remarkPlugins={REMARK}
       rehypePlugins={complete ? HIGHLIGHT : NO_HIGHLIGHT}
       components={components}
+      urlTransform={keepUrl}
     >
       {/* Loose fences are promoted first, then the one-button rule applies
           to whatever that produced - in that order, or a promoted fence

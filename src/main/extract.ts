@@ -201,6 +201,7 @@ export async function extractSite(where: string, folder: string, cwd: string, as
   const fail = (why: string): Extracted => ({ ok: false, why, title: '', where, files: [], design: empty, excerpt: '' })
   const target = readTarget(where)
   if (!target) return fail('That is not a web address or a file.')
+  if (target.kind === 'internal') return fail(`${target.url} is built into the browser: there is no code to download.`)
 
   let page: Got | null
   let base: string

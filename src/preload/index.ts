@@ -301,7 +301,9 @@ const api = {
       body: string
       argumentHint?: string
       aliases?: string[]
-    }): Promise<{ ok: boolean; why: string; name: string; did: 'saved' | 'replaced' | 'removed' }> =>
+      /* A rebuilt page, from the same answer: kept only for a skill made as a rebuild. */
+      page?: string
+    }): Promise<{ ok: boolean; why: string; name: string; did: 'saved' | 'replaced' | 'removed'; page?: string }> =>
       ipcRenderer.invoke(IPC.skillSave, skill),
     /** Every skill, for the command palette and /skills. */
     list: (): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC.skillList),
@@ -313,9 +315,21 @@ const api = {
     extract: (
       where: string,
       name: string,
-      browser = ''
-    ): Promise<{ ok: boolean; why: string; name: string; folder: string; title: string; files: Array<{ path: string; bytes: number; from: string }>; excerpt: string; as?: string }> =>
-      ipcRenderer.invoke(IPC.skillExtract, where, name, browser),
+      browser = '',
+      /* Rebuild it rather than fetch it: /replicate. */
+      rebuild = false
+    ): Promise<{
+      ok: boolean
+      why: string
+      name: string
+      folder: string
+      title: string
+      files: Array<{ path: string; bytes: number; from: string }>
+      excerpt: string
+      as?: string
+      /** Its code could not be had, so it is to be rebuilt: why not. */
+      replica?: string
+    }> => ipcRenderer.invoke(IPC.skillExtract, where, name, browser, rebuild),
     /** Skills on every device: over Wi-Fi (main/lansync.ts) and GitHub (main/skillsync.ts). */
     sync: (req: {
       action: 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename' | 'update'

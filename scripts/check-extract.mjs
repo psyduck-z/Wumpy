@@ -94,8 +94,27 @@ const ex = X.excerpt({ title: 'Acme', where: 'https://acme.com/', html: page.rep
 check('the excerpt leaves scripts out', ex.includes('xxxxxxxx'), false)
 check('and stays near its budget', ex.length < 6800, true)
 
-/* Wired: the command, the store, the model told. */
 const read = (p) => readFileSync(p, 'utf8')
+/* A rebuild, for what has no code to fetch. */
+check('chrome://dino is the browser\'s own page', X.readTarget('chrome://dino'), { kind: 'internal', url: 'chrome://dino' })
+check('and edge://, about:', [X.readTarget('edge://settings')?.kind, X.readTarget('about:config')?.kind], ['internal', 'internal'])
+check('a site is still a site', X.readTarget('chrome.google.com')?.kind, 'url')
+check('named from the page', [X.replicaName('', 'chrome://dino'), X.replicaName('', 'edge://surf'), X.replicaName('', 'https://www.example.co/x')], ['chrome-dino', 'edge-surf', 'example'])
+check('or from the words', X.replicaName('', 'the pomodoro timer from my old phone'), 'pomodoro-timer-from-my-old')
+check('or as asked', X.replicaName('My Dino', 'chrome://dino'), 'my-dino')
+check('says why it is rebuilt', [/built into the browser/.test(X.replicaWhy(X.readTarget('chrome://dino'), '')), /could not be fetched \(refused\)/.test(X.replicaWhy(X.readTarget('example.com'), 'refused.'))], [true, true])
+const whole = '<!DOCTYPE html>\n<html><body><canvas id=c></canvas><script>let x = 1</script></body></html>'
+check('the page is the html block of the answer', X.pageIn(`Here it is.\n\n\`\`\`html\n${whole}\n\`\`\`\n<skill name="a">b</skill>`), whole)
+check('or a wumpy-write one', X.pageIn(`\`\`\`wumpy-write\n# Save it\npath: ~/x.html\n---\n${whole}\n\`\`\``), whole)
+check('the biggest whole page, not a fragment', X.pageIn(`\`\`\`html\n<div>part</div>\n\`\`\`\n\`\`\`html\n${whole}\n\`\`\``), whole)
+check('and none when there is none', [X.pageIn('No page here.'), X.pageIn('```html\n<div>a fragment</div>\n```')], ['', ''])
+check('/replicate is a command', /name: 'replicate'/.test(read('src/renderer/src/commands.ts')), true)
+check('and /extract falls back to it', /this\.replica\(where, asked, replicaWhy\(target, got\.why/.test(read('src/main/skills.ts')), true)
+check('its link survives the chat\'s link filter, no other file:// does', /\\\/skills\\\/\[a-z0-9-\]\+\\\/source\\\/index\\\.html\$/.test(read('src/renderer/src/components/Markdown.tsx')) && /urlTransform=\{keepUrl\}/.test(read('src/renderer/src/components/Markdown.tsx')), true)
+check('and main opens only a real rebuild', /if \(this\.ownPage\(url\)\)/.test(read('src/main/panel.ts')) && /skills\.rebuiltPage\(url\)/.test(read('src/main/index.ts')), true)
+check('the page is saved from the answer', /pageIn\(text\)/.test(read('src/renderer/src/saves.ts')), true)
+
+/* Wired: the command, the store, the model told. */
 check('/extract is a command', /name: 'extract'/.test(read('src/renderer/src/commands.ts')), true)
 check('the store keeps the code list on every save', /keepSource\(body, source\.folder, source\.section\)/.test(read('src/main/skills.ts')), true)
 check('and removes the code with the skill', /rmSync\(join\(this\.dir, name, 'source'\)/.test(read('src/main/skills.ts')), true)

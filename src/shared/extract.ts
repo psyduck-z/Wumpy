@@ -17,7 +17,14 @@ import { browserWord } from './browsers'
 const LF = String.fromCharCode(10)
 
 /** What was asked for, resolved: a page on the web, or a file on this computer. */
-export type ExtractTarget = { kind: 'url'; url: string } | { kind: 'file'; path: string }
+export type ExtractTarget = { kind: 'url'; url: string } | { kind: 'file'; path: string } | { kind: 'internal'; url: string }
+
+/**
+ * A browser's own pages - chrome://dino, edge://settings, about:config - are
+ * not on the web: built into the browser, with no address that hands out
+ * their code. They can only be rebuilt (see replicaSkill).
+ */
+const INTERNAL = /^(?:chrome|edge|brave|opera|vivaldi|chrome-extension|devtools|view-source|about):\/{0,2}\S/i
 
 /**
  * Reads what they typed as a place to extract from.
@@ -29,6 +36,7 @@ export type ExtractTarget = { kind: 'url'; url: string } | { kind: 'file'; path:
 export function readTarget(raw: string): ExtractTarget | null {
   const text = (raw ?? '').trim().replace(/^["'<]|["'>]$/g, '')
   if (!text) return null
+  if (INTERNAL.test(text) && !/\s/.test(text)) return { kind: 'internal', url: text }
   if (/^file:\/\//i.test(text)) {
     try {
       return { kind: 'file', path: decodeURIComponent(new URL(text).pathname).replace(/^\/([a-z]:)/i, '$1') }
@@ -311,4 +319,76 @@ export function excerpt(o: { title: string; where: string; html: string; css: st
   ]
     .filter((l, i, all) => l !== '' || all[i - 1] !== '')
     .join(LF)
+}
+
+/**
+ * When the code cannot be had - a browser's own page like chrome://dino, a
+ * site that refuses to be fetched - Wumpy rebuilds it instead: the model
+ * writes the page again, as close to the real one as it can, as one file
+ * that works offline. These are the pieces of that.
+ */
+export const REPLICA_PAGE = 'index.html'
+export const REPLICA_MARK = '.replica.json'
+
+/** A rebuild's name: as asked, else chrome://dino is chrome-dino, a site its name, words their first few. */
+export function replicaName(asked: string, where: string): string {
+  const slug = (s: string): string =>
+    (s ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40)
+      .replace(/-+$/g, '')
+  if (slug(asked)) return slug(asked)
+  const internal = /^([a-z-]+):\/{0,2}([^/?#\s]+)/i.exec(where)
+  if (internal && INTERNAL.test(where)) return slug(`${internal[1]} ${internal[2]}`) || 'rebuilt-page'
+  const host = /^(?:[a-z]+:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[:/]|$)/i.exec(where)?.[1]
+  if (host) return slug(host.replace(/^www\./, '').split('.').slice(0, -1).join(' ')) || 'rebuilt-page'
+  const words = where.replace(/^(?:the|a|an)\s+/i, '').split(/\s+/).slice(0, 5).join(' ')
+  return slug(words) || 'rebuilt-page'
+}
+
+/** The skill a rebuild starts as, until the model saves its own. */
+export function replicaSkill(o: { name: string; where: string; folder: string; why: string; when: string }): {
+  name: string
+  description: string
+  triggers: string[]
+  body: string
+} {
+  return {
+    name: o.name,
+    description: `A working rebuild of ${o.where}, made because its own code could not be had. Use to open it, run it offline, or build on it.`,
+    triggers: [o.name.replace(/-/g, ' ')],
+    body: [
+      `# ${o.where}, rebuilt`,
+      `Rebuilt by Wumpy on ${o.when}: ${o.why}`,
+      '',
+      '## Using it',
+      `1. The rebuild is \`${o.folder}/${REPLICA_PAGE}\`, one file that works offline: open it in a browser.`,
+      '2. To make it closer to the real one, change that page and save this skill again with the whole page in an ```html block.',
+      '3. It is a rebuild, not the original code: say so when it matters.'
+    ].join(LF)
+  }
+}
+
+/** Why there is no code to fetch, said to them and to the model. */
+export function replicaWhy(target: ExtractTarget | null, failed: string): string {
+  if (target?.kind === 'internal') return `${target.url} is built into the browser, so there is no code to download.`
+  if (failed) return `its code could not be fetched (${failed.replace(/\.$/, '')}).`
+  return 'there was no address to fetch it from.'
+}
+
+/**
+ * The page a rebuild's answer wrote: the biggest ```html block (or a
+ * wumpy-write one) that is a whole page, not a fragment. '' when none is.
+ */
+export function pageIn(text: string): string {
+  let best = ''
+  for (const m of (text ?? '').matchAll(/```(html?|wumpy-write)[^\n]*\n([\s\S]*?)\n?```/gi)) {
+    let body = m[2]
+    if (/^wumpy-write$/i.test(m[1])) body = body.replace(/^[\s\S]*?\n---\n/, '')
+    if (!/<!doctype html|<html[\s>]|<body[\s>]/i.test(body)) continue
+    if (body.length > best.length) best = body.trim()
+  }
+  return best.length > 2_000_000 ? '' : best
 }

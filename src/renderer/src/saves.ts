@@ -1,3 +1,4 @@
+import { pageIn } from '@shared/extract'
 import { savesIn } from '@shared/kept'
 import { setSkillCommands } from './commands'
 
@@ -36,8 +37,11 @@ export async function keepSaves(text: string, note: (content: string, error?: bo
         (r.truncated ? ' — it is now longer than what each chat is sent, so the end is cut off. Trim it in Settings → Memory.' : '')
     )
   }
+  /* A rebuild's page (see @shared/extract replicaSkill) comes in the same
+     answer as its skill; main keeps it only for a skill made as a rebuild. */
+  const page = skills.length ? pageIn(text) : ''
   for (const skill of skills) {
-    const r = await window.wumpy.skills.save(skill).catch(() => null)
+    const r = await window.wumpy.skills.save(page ? { ...skill, page } : skill).catch(() => null)
     if (!r?.ok) {
       note(`Couldn't save the skill “${skill.name}”${r?.why ? `: ${r.why}` : '.'}`, true)
       continue
@@ -45,9 +49,16 @@ export async function keepSaves(text: string, note: (content: string, error?: bo
     note(
       r.did === 'removed'
         ? `Removed the skill “${r.name}”.`
-        : `${r.did === 'replaced' ? 'Updated' : 'Saved'} the skill “${r.name}” — run it as \`/${r.name}\`, and it is used whenever it comes up.`
+        : `${r.did === 'replaced' ? 'Updated' : 'Saved'} the skill “${r.name}” — run it as \`/${r.name}\`, and it is used whenever it comes up.` +
+            (r.page ? ` The rebuilt page is saved too: [open it](${fileLink(r.page)}).` : '')
     )
   }
   /* A skill saved is a command now, not at the next start. */
   if (skills.length) void window.wumpy.skills.list().then(setSkillCommands).catch(() => undefined)
+}
+
+/** A file:// link to a saved page, for a note's [open it]. */
+function fileLink(path: string): string {
+  const p = path.replace(/\\/g, '/')
+  return `file://${p.startsWith('/') ? '' : '/'}${encodeURI(p)}`
 }
