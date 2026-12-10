@@ -1,15 +1,18 @@
 /**
- * A website's code, made into a skill.
+ * A website's code, saved where they say.
  *
- * Asked for in these words: "allow Wumpy to extract code or HTML, like
- * websites I give it - even if it's a local website - and make that a
- * skill." A skill's own text is capped at MAX_SKILL_CHARS, and a website is
- * far bigger, so the code is saved beside the skill, in a `source` folder,
- * and the skill says what the site looks like and where its code is. The
- * model reads the files when it uses the skill, as it reads any file.
+ * Asked for as "extract code or HTML, like websites I give it - even if
+ * it's a local website", first as a skill; then: "when extracting, don't
+ * make a new skill. Just put it where I tell you to put the file, like in
+ * my downloads folder." So `/extract example.com to downloads` saves the
+ * page and its CSS and scripts in Downloads; told nowhere, Downloads too.
  *
- * This half is pure: what to fetch, what to call it, and what the skill
- * says. main/extract.ts does the fetching and the saving.
+ * What has no code to fetch - chrome://dino - comes from the browser on
+ * this computer when it can (main/browsercopy.ts), and is rebuilt by the
+ * model when it cannot.
+ *
+ * This half is pure: what to fetch, where it goes, what to call it. main/
+ * extract.ts does the fetching and the saving.
  */
 
 import { browserWord } from './browsers'
@@ -22,7 +25,7 @@ export type ExtractTarget = { kind: 'url'; url: string } | { kind: 'file'; path:
 /**
  * A browser's own pages - chrome://dino, edge://settings, about:config - are
  * not on the web: built into the browser, with no address that hands out
- * their code. They can only be rebuilt (see replicaSkill).
+ * their code. The browser itself has them (main/browsercopy.ts).
  */
 const INTERNAL = /^(?:chrome|edge|brave|opera|vivaldi|chrome-extension|devtools|view-source|about):\/{0,2}\S/i
 
@@ -73,32 +76,64 @@ export function readTarget(raw: string): ExtractTarget | null {
 }
 
 /**
- * Splits `/extract [browser] <where> [in <browser>] [as <name>]`.
+ * Splits `/extract [browser] <where> [in <browser>] [to <place>] [as <name>]`,
+ * the trailing parts in any order.
  *
  * The browser is the one to be served the page as: "/extract edge <url>",
  * for the sites that only work in one. A first word is a browser only when
  * something follows it, so `/extract firefox.com` is still a site.
+ *
+ * The place is where the files go: "to downloads", "into ~/sites",
+ * "in my desktop folder". Only a place that reads as one - a known folder
+ * or a path - so "/replicate a timer to focus with" keeps its words.
  */
-export function readExtractArgs(arg: string): { where: string; name: string; browser: string } {
+export function readExtractArgs(arg: string): { where: string; name: string; browser: string; to: string } {
   let rest = (arg ?? '').trim()
   let name = ''
   let browser = ''
-  const named = /^(.*?)\s+(?:as|named|called)\s+(.+)$/i.exec(rest)
-  if (named) {
-    rest = named[1].trim()
-    name = named[2].trim()
-  }
+  let to = ''
   const first = /^(\S+)\s+(\S[\s\S]*)$/.exec(rest)
   if (first && browserWord(first[1])) {
     browser = browserWord(first[1])!
     rest = first[2].trim()
   }
-  const last = /^(.*?)\s+(?:in|with|using|via|on)\s+(\S+)$/i.exec(rest)
-  if (last && browserWord(last[2])) {
-    browser = browserWord(last[2])!
-    rest = last[1].trim()
+  for (let changed = true; changed; ) {
+    changed = false
+    const place = new RegExp(`^(.*\\S)\\s+(?:to|into|in|inside|under)\\s+(${PLACE})$`, 'i').exec(rest)
+    if (place && !to) {
+      to = placeOf(place[2])
+      rest = place[1].trim()
+      changed = true
+      continue
+    }
+    const last = /^(.*\S)\s+(?:in|with|using|via|on)\s+(\S+)$/i.exec(rest)
+    if (last && browserWord(last[2]) && !browser) {
+      browser = browserWord(last[2])!
+      rest = last[1].trim()
+      changed = true
+      continue
+    }
+    const named = /^(.*?\S)\s+(?:as|named|called)\s+(.+)$/i.exec(rest)
+    if (named && !name) {
+      rest = named[1].trim()
+      name = named[2].trim()
+      changed = true
+    }
   }
-  return { where: rest, name, browser }
+  return { where: rest, name, browser, to }
+}
+
+/* A place said as a place: a known folder, quoted, or a path. */
+const KNOWN_PLACE = '(?:(?:my|the)\\s+)?(?:downloads?|desktop|documents|docs|pictures|home)(?:\\s+(?:folder|directory|dir))?'
+const PLACE = `${KNOWN_PLACE}|here|this\\s+folder|"[^"]+"|'[^']+'|(?:~|\\.{1,2}|[a-z]:)?[\\\\/]\\S*|~`
+
+/** "my downloads folder" is downloads; a path stays a path, unquoted. */
+export function placeOf(said: string): string {
+  const t = (said ?? '').trim().replace(/^["']|["']$/g, '')
+  const known = new RegExp(`^${KNOWN_PLACE}$`, 'i').test(t) ? /(download|desktop|document|doc|picture|home)/i.exec(t)?.[1]?.toLowerCase() : ''
+  if (known) return { download: 'downloads', desktop: 'desktop', document: 'documents', doc: 'documents', picture: 'pictures', home: 'home' }[known] ?? known
+  if (/^(here|this\s+folder)$/i.test(t)) return '.'
+  return t
 }
 
 export interface Asset {
@@ -155,70 +190,34 @@ function decodeEntities(s: string): string {
     .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n)))
 }
 
-/** A short skill name from what they said, else the title, else the host. */
-export function extractName(asked: string, title: string, where: string): string {
-  const slug = (s: string): string =>
-    (s ?? '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40)
-      .replace(/-+$/g, '')
+/**
+ * What the saved file or folder is called: as asked; else chrome://dino is
+ * chrome-dino; else the first words of the title; else the site's name, or
+ * the first words of a description.
+ */
+export function outputName(asked: string, title: string, where: string): string {
   if (slug(asked)) return slug(asked)
-  /* The first few words of the title: "Acme — Fast hosting for teams" is acme. */
-  const head = title.split(/\s[-–—|:·]\s|\|/)[0] ?? ''
+  const internal = /^([a-z-]+):\/{0,2}([^/?#\s]+)/i.exec(where)
+  if (internal && INTERNAL.test(where)) return slug(`${internal[1]} ${internal[2]}`) || 'page'
+  /* "Acme — Fast hosting for teams" is acme. */
+  const head = (title ?? '').split(/\s[-–—|:·]\s|\|/)[0] ?? ''
   const short = slug(head.split(/\s+/).slice(0, 4).join(' '))
-  if (short) return `${short}-site`.slice(0, 40)
-  const host = /^[a-z]+:\/\/([^/:]+)/i.exec(where)?.[1]?.replace(/^www\./, '').split('.')[0] ?? ''
-  return slug(host ? `${host}-site` : 'extracted-site') || 'extracted-site'
+  if (short && !/^(https?|file|localhost|127)/.test(short)) return short
+  const host = /^(?:[a-z]+:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[:/]|$)/i.exec(where)?.[1]
+  if (host) return slug(host.replace(/^www\./, '').split('.').slice(0, -1).join(' ')) || 'page'
+  if (/^(?:https?:\/\/)?(localhost|127\.)/i.test(where)) return 'local-site'
+  const file = /([^\\/]+?)(?:\.html?)?$/i.exec(where.replace(/[\\/]+$/, ''))?.[1] ?? ''
+  if (/[\\/]/.test(where) && slug(file)) return slug(file === 'index' ? where.replace(/[\\/]+(index\.html?)?$/i, '').split(/[\\/]/).pop() ?? '' : file) || 'page'
+  return slug(where.replace(/^(?:the|a|an)\s+/i, '').split(/\s+/).slice(0, 5).join(' ')) || 'page'
 }
 
-export interface Design {
-  colours: string[]
-  fonts: string[]
-  variables: string[]
-  builtWith: string[]
-}
-
-/** The look, read from the CSS and the page: what a skill can say in a line each. */
-export function readDesign(css: string, html: string): Design {
-  const count = new Map<string, number>()
-  for (const m of css.matchAll(/#(?:[0-9a-f]{3}){1,2}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/gi)) {
-    const c = m[0].toLowerCase().replace(/\s+/g, '')
-    count.set(c, (count.get(c) ?? 0) + 1)
-  }
-  const colours = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([c]) => c)
-  const fonts = new Set<string>()
-  for (const m of css.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
-    const first = m[1].split(',')[0].trim().replace(/^["']|["']$/g, '')
-    if (first && !/^(inherit|initial|var\()/i.test(first)) fonts.add(first)
-    if (fonts.size >= 6) break
-  }
-  for (const m of html.matchAll(/fonts\.googleapis\.com\/css2?\?family=([^"'&>]+)/gi)) {
-    fonts.add(decodeURIComponent(m[1]).split(':')[0].replace(/\+/g, ' '))
-  }
-  const variables: string[] = []
-  for (const m of css.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;}]+)/gi)) {
-    const line = `${m[1]}: ${m[2].trim()}`
-    if (!variables.some((v) => v.startsWith(`${m[1]}:`))) variables.push(line.slice(0, 80))
-    if (variables.length >= 16) break
-  }
-  const both = `${html}\n${css.slice(0, 200_000)}`
-  const builtWith: string[] = []
-  const tell = (name: string, re: RegExp): void => {
-    if (re.test(both)) builtWith.push(name)
-  }
-  tell('React', /data-reactroot|__NEXT_DATA__|react-dom|\breact\b[^"']*\.js/i)
-  tell('Next.js', /__NEXT_DATA__|\/_next\//)
-  tell('Vue', /\bdata-v-[0-9a-f]{6,}|vue(\.runtime)?(\.min)?\.js|__VUE__/i)
-  tell('Nuxt', /\/_nuxt\//)
-  tell('Svelte', /\bsvelte-[a-z0-9]{5,}\b/)
-  tell('Angular', /\bng-version=|\b_ngcontent-/)
-  tell('Tailwind', /tailwind|\b(?:flex|grid) [^"']*\b(?:px|py|mx|my)-\d|--tw-/i)
-  tell('Bootstrap', /bootstrap(\.min)?\.(css|js)|\bcol-(?:sm|md|lg)-\d/i)
-  tell('jQuery', /jquery(\.min)?\.js/i)
-  tell('Vite', /\/@vite\/client|\/assets\/index-[A-Za-z0-9_-]{6,}\.js/)
-  return { colours, fonts: [...fonts], variables, builtWith }
+function slug(s: string): string {
+  return (s ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '')
 }
 
 export interface SavedFile {
@@ -231,6 +230,24 @@ export interface SavedFile {
 
 const kb = (n: number): string => (n < 1024 ? `${n} B` : `${Math.round(n / 1024)} KB`)
 
+/** What /extract or /replicate did: see main/extractions.ts. */
+export interface ExtractDone {
+  ok: boolean
+  why: string
+  title: string
+  files: SavedFile[]
+  /** What was saved: the file, or the folder. */
+  path: string
+  /** The page to open. */
+  page: string
+  /** A browser page: the browser it came from. */
+  from?: string
+  /** The browser it was fetched as, by name. */
+  as?: string
+  /** Not copied, to be rebuilt: why, where it will go, and the token to save it with. */
+  rebuild?: { why: string; file: string; token: string }
+}
+
 /** The section every extracted skill keeps: where its code is. */
 export function sourceSection(folder: string, files: readonly SavedFile[]): string {
   return [
@@ -239,45 +256,6 @@ export function sourceSection(folder: string, files: readonly SavedFile[]): stri
     ...files.slice(0, 30).map((f) => `- ${f.path} (${kb(f.bytes)})`),
     ...(files.length > 30 ? [`- and ${files.length - 30} more in that folder`] : [])
   ].join(LF)
-}
-
-/** What the skill says before the model has improved it - and if it never does. */
-export function starterSkill(o: { name: string; title: string; where: string; folder: string; files: readonly SavedFile[]; design: Design; when: string; as?: string }): {
-  name: string
-  description: string
-  triggers: string[]
-  body: string
-} {
-  const { design } = o
-  const host = /^[a-z]+:\/\/([^/]+)/i.exec(o.where)?.[1]?.replace(/^www\./, '')
-  const look = [
-    design.colours.length ? `- Colours, most used first: ${design.colours.join(', ')}` : '',
-    design.fonts.length ? `- Fonts: ${design.fonts.join(', ')}` : '',
-    design.variables.length ? `- Its CSS variables:${LF}${design.variables.map((v) => `    ${v}`).join(LF)}` : '',
-    design.builtWith.length ? `- Built with: ${design.builtWith.join(', ')}` : ''
-  ].filter(Boolean)
-  const body = [
-    `# ${o.title}`,
-    `Extracted from ${o.where} on ${o.when}${o.as ? `, as ${o.as} is served it` : ''}.`,
-    '',
-    ...(look.length ? ['## The look', ...look, ''] : []),
-    '## Using it',
-    '1. Read the saved files first; copy what you need from them instead of writing it again from memory.',
-    '2. Keep its colours, fonts, spacing and components as they are unless asked to change them.',
-    '3. A page built from it is a single file unless asked otherwise: put the CSS and JS it needs inline.',
-    '',
-    sourceSection(o.folder, o.files)
-  ].join(LF)
-  const words = o.title
-    .toLowerCase()
-    .split(/\s[-–—|:·]\s|\|/)[0]
-    .trim()
-  return {
-    name: o.name,
-    description: `The look and code of ${o.title}${host ? ` (${host})` : ''}: to build pages in its style, or reuse its code.`,
-    triggers: [...new Set([o.name.replace(/-/g, ' '), ...(words && words.length <= 40 ? [words] : []), ...(host ? [host] : [])])].slice(0, 4),
-    body
-  }
 }
 
 /**
@@ -290,92 +268,6 @@ export function starterSkill(o: { name: string; title: string; where: string; fo
 export function keepSource(body: string, folder: string, section: string): string {
   if (!section || body.includes(folder)) return body
   return `${body.trimEnd()}${LF}${LF}${section}`
-}
-
-/** What the model is shown, to write the skill from: the head of each file. */
-export function excerpt(o: { title: string; where: string; html: string; css: string; design: Design; files: readonly SavedFile[] }, budget = 6000): string {
-  const bodyOnly = (/<body[^>]*>([\s\S]*)<\/body>/i.exec(o.html)?.[1] ?? o.html)
-    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
-    .replace(/<svg\b[\s\S]*?<\/svg>/gi, '<svg/>')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\s{2,}/g, ' ')
-  const half = Math.floor(budget / 2)
-  const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}…` : s)
-  return [
-    `Title: ${o.title}`,
-    `From: ${o.where}`,
-    `Files: ${o.files.map((f) => `${f.path} (${kb(f.bytes)})`).join(', ')}`,
-    o.design.builtWith.length ? `Built with: ${o.design.builtWith.join(', ')}` : '',
-    '',
-    'The page (scripts left out):',
-    '```html',
-    cut(bodyOnly.trim(), half),
-    '```',
-    '',
-    'Its CSS:',
-    '```css',
-    cut(o.css.trim(), budget - Math.min(half, bodyOnly.length)),
-    '```'
-  ]
-    .filter((l, i, all) => l !== '' || all[i - 1] !== '')
-    .join(LF)
-}
-
-/**
- * When the code cannot be had - a browser's own page like chrome://dino, a
- * site that refuses to be fetched - Wumpy rebuilds it instead: the model
- * writes the page again, as close to the real one as it can, as one file
- * that works offline. These are the pieces of that.
- */
-export const REPLICA_PAGE = 'index.html'
-export const REPLICA_MARK = '.replica.json'
-
-/** A rebuild's name: as asked, else chrome://dino is chrome-dino, a site its name, words their first few. */
-export function replicaName(asked: string, where: string): string {
-  const slug = (s: string): string =>
-    (s ?? '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 40)
-      .replace(/-+$/g, '')
-  if (slug(asked)) return slug(asked)
-  const internal = /^([a-z-]+):\/{0,2}([^/?#\s]+)/i.exec(where)
-  if (internal && INTERNAL.test(where)) return slug(`${internal[1]} ${internal[2]}`) || 'rebuilt-page'
-  const host = /^(?:[a-z]+:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[:/]|$)/i.exec(where)?.[1]
-  if (host) return slug(host.replace(/^www\./, '').split('.').slice(0, -1).join(' ')) || 'rebuilt-page'
-  const words = where.replace(/^(?:the|a|an)\s+/i, '').split(/\s+/).slice(0, 5).join(' ')
-  return slug(words) || 'rebuilt-page'
-}
-
-/** The skill a rebuild starts as, until the model saves its own. */
-export function replicaSkill(o: { name: string; where: string; folder: string; why: string; when: string }): {
-  name: string
-  description: string
-  triggers: string[]
-  body: string
-} {
-  return {
-    name: o.name,
-    description: `A working rebuild of ${o.where}, made because its own code could not be had. Use to open it, run it offline, or build on it.`,
-    triggers: [o.name.replace(/-/g, ' ')],
-    body: [
-      `# ${o.where}, rebuilt`,
-      `Rebuilt by Wumpy on ${o.when}: ${o.why}`,
-      '',
-      '## Using it',
-      `1. The rebuild is \`${o.folder}/${REPLICA_PAGE}\`, one file that works offline: open it in a browser.`,
-      '2. To make it closer to the real one, change that page and save this skill again with the whole page in an ```html block.',
-      '3. It is a rebuild, not the original code: say so when it matters.'
-    ].join(LF)
-  }
-}
-
-/** Why there is no code to fetch, said to them and to the model. */
-export function replicaWhy(target: ExtractTarget | null, failed: string): string {
-  if (target?.kind === 'internal') return `${target.url} is built into the browser, so there is no code to download.`
-  if (failed) return `its code could not be fetched (${failed.replace(/\.$/, '')}).`
-  return 'there was no address to fetch it from.'
 }
 
 /**
@@ -391,4 +283,50 @@ export function pageIn(text: string): string {
     if (body.length > best.length) best = body.trim()
   }
   return best.length > 2_000_000 ? '' : best
+}
+
+/** Why it is being rebuilt rather than copied, said to them and to the model. */
+export function rebuildWhy(target: ExtractTarget | null, failed: string): string {
+  if (failed) return `its code could not be had (${failed.replace(/\.$/, '')}).`
+  if (target?.kind === 'internal') return `${target.url} is built into the browser.`
+  return 'there was no address to copy it from.'
+}
+
+/**
+ * The installed browsers that have a browser page, best first: chrome://
+ * from Chrome or Chromium (or another built on it: Edge and Brave answer
+ * chrome:// too), edge:// only from Edge, and so on. about: and the rest
+ * as chrome://.
+ */
+export function browserOrder(url: string): string[] {
+  const scheme = /^([a-z-]+):/i.exec(url)?.[1]?.toLowerCase() ?? ''
+  const chromium = ['chrome', 'chromium', 'brave', 'edge', 'vivaldi', 'opera']
+  if (scheme === 'edge') return ['edge']
+  if (scheme === 'brave' || scheme === 'opera' || scheme === 'vivaldi') return [scheme]
+  return chromium
+}
+
+/**
+ * Whether a browser page runs from a file: chrome://dino carries its game
+ * and its pictures inside it; chrome://settings loads its parts from the
+ * browser (chrome://resources/...), which a file cannot reach. Scripts'
+ * own text is left out of the look: a template in one is not a load.
+ */
+export function selfContained(html: string): { ok: boolean; why: string } {
+  const outside = html.replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, '$1</script>').replace(/<template\b[\s\S]*?<\/template>/gi, '')
+  const loads = [
+    ...pageAssets(outside).map((a) => a.href),
+    ...[...outside.matchAll(/<(?:img|source|iframe|embed|video|audio)\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => m[1]),
+    ...[...outside.matchAll(/url\(\s*["']?([^"')]+)/gi)].map((m) => m[1])
+  ].filter((u) => !/^(data:|blob:|#|https?:\/\/)/i.test(u))
+  return loads.length ? { ok: false, why: `it loads ${loads.length === 1 ? loads[0] : `${loads.length} parts like ${loads[0]}`}` } : { ok: true, why: '' }
+}
+
+/** The file a single page is saved as, and the folder a page with parts goes in: each new, never over another. */
+export function freeName(base: string, ext: string, taken: (name: string) => boolean): string {
+  for (let i = 1; i < 1000; i++) {
+    const name = `${base}${i === 1 ? '' : `-${i}`}${ext}`
+    if (!taken(name)) return name
+  }
+  return `${base}-${Date.now().toString(36)}${ext}`
 }

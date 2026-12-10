@@ -126,6 +126,7 @@ import { holdMusic, releaseAllMusic, releaseMusic } from './music'
 import { MENTOR_PROMPT, parseReview, type ReflectReview } from '@shared/reflect'
 import { openLink, openSearch } from './browser'
 import { inspectWriteTarget, writeProposedFile } from './writefile'
+import { Extractions } from './extractions'
 import { extractSite } from './extract'
 import { listBrowsers } from './browsers'
 import { browserFor, browserName, browserWord, findBrowser, siteOf, SYSTEM_BROWSER, userAgentFor, type BrowserInfo } from '@shared/browsers'
@@ -270,6 +271,7 @@ let cloud: CloudClient
 let keys: KeyStore
 let notes: ContextStore
 let skills: SkillStore
+let extractionsRef: Extractions | null = null
 /* Examples saved for skills: marked essays for /grade, their own writing for /humanize. */
 let samples: SampleStore | undefined
 let skillSync: SkillSync
@@ -3534,32 +3536,59 @@ ${command}`
     return skills.dir
   })
 
-  ipcMain.handle(IPC.skillExtract, async (_e, where: string, name: string, browser?: string, rebuild?: boolean) => {
+  /* /extract and /replicate: saved where they say (main/extractions.ts). */
+  const extractions = new Extractions({
+    record: join(app.getPath('userData'), 'extracted.json'),
+    places: {
+      downloads: app.getPath('downloads'),
+      desktop: app.getPath('desktop'),
+      documents: app.getPath('documents'),
+      pictures: app.getPath('pictures'),
+      home: homedir()
+    },
+    fetchSite: extractSite
+  })
+  extractionsRef = extractions
+  ipcMain.handle(IPC.extractRun, async (_e, req: { where: string; name: string; browser: string; to: string; rebuild: boolean }) => {
+    const where = String(req?.where ?? '')
     /* As the browser asked for, else the one the site opens in (a site set
        to Edge extracts as Edge), else Chrome: a page fetched as Electron is
        sometimes refused, and Chrome is what most sites are built for. */
-    const target = readTarget(String(where ?? ''))
+    const target = readTarget(where)
     const id =
-      browserWord(String(browser ?? '')) ??
+      browserWord(String(req?.browser ?? '')) ??
       (target?.kind === 'url' ? browserFor(target.url, settings.get('siteBrowsers') ?? {}, settings.get('linkBrowser') ?? '') : '')
     const asId = id && id !== SYSTEM_BROWSER ? id : 'chrome'
     const ua = userAgentFor(asId, { platform: process.platform, chrome: process.versions.chrome })
     const as = target?.kind === 'url' ? { name: browserName(asId), ...ua } : null
-    const r = await skills.extract(String(where ?? ''), String(name ?? ''), settings.get('shellCwd') || homedir(), extractSite, as, rebuild === true)
-    log(`[skills] extract ${String(where).slice(0, 120)}${as ? ` as ${as.name}` : ''}: ${r.ok ? (r.replica ? `${r.name}, to rebuild: ${r.replica}` : `${r.name}, ${r.files.length} files`) : r.why}`)
-    if (r.ok) {
-      journal.add('skill', `${r.name}: ${r.replica ? 'to be rebuilt' : 'extracted'} from ${where}`)
-      panel.send(IPC.skillsChanged, null)
-      syncSoon()
-    }
+    const r = await extractions.run({
+      where,
+      name: String(req?.name ?? ''),
+      to: String(req?.to ?? ''),
+      cwd: settings.get('shellCwd') || homedir(),
+      as,
+      rebuild: req?.rebuild === true,
+      anywhere: settings.get('approvalMode') === 'all'
+    })
+    log(
+      `[extract] ${where.slice(0, 120)}${as ? ` as ${as.name}` : ''}${r.from ? ` from ${r.from}` : ''}: ` +
+        (r.ok ? (r.rebuild ? `to rebuild as ${r.path}: ${r.rebuild.why}` : `${r.files.length} files to ${r.path}`) : r.why)
+    )
+    if (r.ok && !r.rebuild) journal.add('write', r.path)
+    return r
+  })
+  ipcMain.handle(IPC.extractPage, (_e, token: string, html: string) => {
+    const r = extractions.savePage(String(token ?? ''), String(html ?? ''))
+    log(`[extract] rebuilt page: ${r.ok ? r.path : r.why}`)
+    if (r.ok) journal.add('write', r.path)
     return r
   })
 
   ipcMain.handle(
     IPC.skillSave,
-    (_e, req: { name: string; description?: string; triggers?: string[]; body: string; argumentHint?: string; aliases?: string[]; page?: string }) => {
+    (_e, req: { name: string; description?: string; triggers?: string[]; body: string; argumentHint?: string; aliases?: string[] }) => {
       const result = skills.save(req)
-      if (result.ok) journal.add('skill', `${result.name}: ${result.did}${result.page ? ', with its rebuilt page' : ''}`)
+      if (result.ok) journal.add('skill', `${result.name}: ${result.did}`)
       if (result.ok) syncSoon()
       return result
     }
@@ -3990,9 +4019,9 @@ void app.whenReady().then(async () => {
     journal.add('limit', `${PROVIDERS[provider].label}: ${note || 'refused for quota'}`)
   )
   panel = new Panel(settings)
-  /* A rebuilt page's [open it] link: shown in their default browser. */
+  /* A saved page's [open it] link (/extract, /replicate): shown in their default browser. */
   panel.ownPage = (url) => {
-    const page = skills.rebuiltPage(url)
+    const page = extractionsRef?.opens(url) ?? ''
     if (page) void shell.openPath(page)
     return Boolean(page)
   }

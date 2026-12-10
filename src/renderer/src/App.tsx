@@ -136,6 +136,8 @@ import { parseReminder, reminderAsk, whenLabel } from '@shared/reminders'
 import { readSampleArg, sampleList } from '@shared/samples'
 import { aiTells, detectorNote, DETECTOR_FLAG, passages, percent, rewrittenPart, tellsNote } from '@shared/aitells'
 import { withoutKept } from '@shared/kept'
+import type { ExtractDone } from '@shared/extract'
+import { awaitRebuild, fileLink } from './saves'
 import { UNCHANGED_NOTE } from '@shared/change'
 
 /** How long a page gets to load before Wumpy looks at it for the next step. */
@@ -3236,68 +3238,49 @@ function namedControls(shot: Attachment): string[] {
         }
         case 'extract': {
           /*
-           * "Extract the code of websites I give it - even a local one - and
-           * make that a skill." Main fetches it and saves the code with a
-           * starter skill; then the model, shown the start of the page and
-           * its CSS, writes the skill properly. If that turn never happens
-           * the starter is still a working skill.
+           * "Extract code or HTML, like websites I give it - even if it's a
+           * local website", and then: "don't make a new skill. Just put it
+           * where I tell you to put the file, like in my downloads folder."
+           * Main saves it there (main/extractions.ts): copied when it can be -
+           * a browser page from the browser installed here - rebuilt by the
+           * model when it cannot.
            */
           const asked = action.browser ? ` as ${browserName(action.browser)}` : ''
           const id = chat.liveNote(action.rebuild ? `Rebuilding ${action.where}…` : `Extracting ${action.where}${asked}…`)
           tell(action.rebuild ? 'Rebuilding it now.' : 'Extracting it now.')
-          const r = await window.wumpy.skills.extract(action.where, action.name, action.browser, action.rebuild === true).catch((err: unknown) => ({
-            ok: false,
-            why: err instanceof Error ? err.message : String(err),
-            name: '',
-            folder: '',
-            title: '',
-            files: [],
-            excerpt: '',
-            as: undefined as string | undefined,
-            replica: undefined as string | undefined
-          }))
+          const r = await window.wumpy.extract
+            .run({ where: action.where, name: action.name, browser: action.browser, to: action.to, rebuild: action.rebuild === true })
+            .catch((err: unknown) => ({ ok: false, why: err instanceof Error ? err.message : String(err), title: '', files: [], path: '', page: '' }) as ExtractDone)
           if (!r.ok) {
             chat.update(id, `Could not extract ${action.where}: ${r.why}`)
             tell(`Could not extract it. ${r.why}`)
             return
           }
-          if (r.replica) {
-            /*
-             * "chrome://dino has no index.html, so it failed - replicate it
-             * as closely as possible, for local purposes." No code to copy,
-             * so the model rebuilds it: one page that works offline, saved
-             * with the skill by saves.ts (pageIn) when the answer is done.
-             */
+          if (r.rebuild) {
+            /* No code to copy: the model writes the page, and the finished
+               answer's page is saved to r.rebuild.file (saves.ts). */
             chat.unnote(id)
-            const rebuilt = chat.send(
+            awaitRebuild(r.rebuild.token, r.rebuild.file)
+            const sent = chat.send(
               `Rebuild ${action.where} as closely as you can, as a working copy that runs offline. ` +
-                `${action.rebuild ? '' : 'Start with one line saying its code could not be fetched, so this is a rebuild: '}${r.replica} ` +
-                `Write the whole page as ONE self-contained HTML file in a single \`\`\`html block - its CSS and JavaScript inline, ` +
+                `${action.rebuild ? '' : 'Start with one line saying it could not be copied, so this is a rebuild: '}${r.rebuild.why} ` +
+                'Write the whole page as ONE self-contained HTML file in a single ```html block - its CSS and JavaScript inline, ' +
                 'no outside links, scripts, fonts or images (draw pictures with CSS, SVG or canvas). Match the real one: its layout, colours, ' +
                 'text, sizes, and how it behaves - every control, key and animation working, not a mock-up. If you do not know what it ' +
-                `looks like, say so in one line and ask me to describe it instead of inventing one. Then save the skill "${r.name}" with a ` +
-                `<skill name="${r.name}"> tag in the same answer: what it is, how to open and use the page, and that it is a rebuild, not ` +
-                `the original code. The page is saved as ${r.folder}/index.html with the skill.`,
+                'looks like, say so in one line and ask me to describe it instead of inventing one. ' +
+                `Wumpy saves the page as ${r.rebuild.file} when your answer is done, so do not write it with a wumpy-write block.`,
               raw.trim()
             )
-            if (!rebuilt) chat.note(`Made the skill \`/${r.name}\` for the rebuild of ${action.where}; ask me to rebuild it once this reply is done.`)
+            if (!sent) chat.update(id, `Could not start the rebuild of ${action.where}: a reply is still being written. Try again once it is done.`)
             return
           }
-          const saved = `Saved **${r.title}**${r.as ? `, as ${r.as} is served it,` : ''} as the skill \`/${r.name}\`: ${r.files.length} file${r.files.length === 1 ? '' : 's'} of its code in \`${r.folder}\`.`
-          /* The progress note goes: above their own /extract line it read as
-             Wumpy answering before being asked. The reply says what was saved. */
-          chat.unnote(id)
-          const sent = chat.send(
-            `I extracted the code of ${r.title} (${action.where}${r.as ? `, fetched as ${r.as}` : ''}) into the skill "${r.name}". Its files are saved in ${r.folder}. ` +
-              `Here is the start of the page and its CSS:${NEWLINE}${NEWLINE}${r.excerpt}${NEWLINE}${NEWLINE}` +
-              `Now rewrite the skill "${r.name}" as a <skill name="${r.name}"> tag, so that later you can build pages in this ` +
-              'site’s style and reuse its code: a description (what it is, and when to use it), triggers, and instructions ' +
-              'written to yourself - the look (colours as hex codes, fonts, sizes, spacing, corners, shadows), the layout and ' +
-              'its main components, how its code is organised, and the rules that keep a new page faithful to it. ' +
-              `Under 3,500 characters. Then say in one line what you saved: ${r.files.length} files of its code, in ${r.folder}.`,
-            raw.trim()
+          const count = `${r.files.length} file${r.files.length === 1 ? '' : 's'}`
+          const how = r.from ? `, copied from ${r.from}` : r.as ? `, as ${r.as} is served it` : ''
+          chat.update(
+            id,
+            `Saved **${r.title}**${how}: ${r.files.length === 1 ? `\`${r.path}\`` : `${count} in \`${r.path}\``} — [open it](${fileLink(r.page)}).`
           )
-          if (!sent) chat.note(`${saved} It is ready as it is; ask me to improve it once this reply is done.`)
+          tell(`Saved it${r.files.length === 1 ? '' : `, ${count}`}.`)
           return
         }
         case 'version': {

@@ -3,6 +3,7 @@ import type { ReflectReview } from '@shared/reflect'
 import type { Reminder } from '@shared/reminders'
 import type { Sample } from '@shared/samples'
 import { IPC } from '@shared/types'
+import type { ExtractDone } from '@shared/extract'
 import type { LinkCheck } from '@shared/links'
 import type { ProbeResult } from '@shared/probe'
 import type { Footprint } from '@shared/footprint'
@@ -292,6 +293,13 @@ const api = {
     forget: (words: string): Promise<{ ok: boolean; why: string; text: string; truncated: boolean; removed: string[] }> =>
       ipcRenderer.invoke(IPC.contextSet, { text: words, forget: true })
   },
+  /** /extract and /replicate: a page's code, or a rebuild of it, saved where they say. See main/extractions.ts. */
+  extract: {
+    run: (req: { where: string; name: string; browser: string; to: string; rebuild: boolean }): Promise<ExtractDone> =>
+      ipcRenderer.invoke(IPC.extractRun, req),
+    /** A rebuild's page, from the finished answer: saved where run chose, by its token. */
+    page: (token: string, html: string): Promise<{ ok: boolean; why: string; path: string }> => ipcRenderer.invoke(IPC.extractPage, token, html)
+  },
   /** Skills: files the user owns, made or changed by a <skill> tag (see @shared/skills). */
   skills: {
     save: (skill: {
@@ -301,9 +309,7 @@ const api = {
       body: string
       argumentHint?: string
       aliases?: string[]
-      /* A rebuilt page, from the same answer: kept only for a skill made as a rebuild. */
-      page?: string
-    }): Promise<{ ok: boolean; why: string; name: string; did: 'saved' | 'replaced' | 'removed'; page?: string }> =>
+    }): Promise<{ ok: boolean; why: string; name: string; did: 'saved' | 'replaced' | 'removed' }> =>
       ipcRenderer.invoke(IPC.skillSave, skill),
     /** Every skill, for the command palette and /skills. */
     list: (): Promise<SkillSummary[]> => ipcRenderer.invoke(IPC.skillList),
@@ -311,25 +317,6 @@ const api = {
     get: (name: string): Promise<Skill | null> => ipcRenderer.invoke(IPC.skillGet, name),
     /** Opens the skills folder; resolves to its path. */
     folder: (open: boolean): Promise<string> => ipcRenderer.invoke(IPC.skillFolder, open),
-    /** A website's or a local page's code, saved as a new skill. See shared/extract.ts. */
-    extract: (
-      where: string,
-      name: string,
-      browser = '',
-      /* Rebuild it rather than fetch it: /replicate. */
-      rebuild = false
-    ): Promise<{
-      ok: boolean
-      why: string
-      name: string
-      folder: string
-      title: string
-      files: Array<{ path: string; bytes: number; from: string }>
-      excerpt: string
-      as?: string
-      /** Its code could not be had, so it is to be rebuilt: why not. */
-      replica?: string
-    }> => ipcRenderer.invoke(IPC.skillExtract, where, name, browser, rebuild),
     /** Skills on every device: over Wi-Fi (main/lansync.ts) and GitHub (main/skillsync.ts). */
     sync: (req: {
       action: 'now' | 'on' | 'off' | 'key' | 'status' | 'pair' | 'unpair' | 'rename' | 'update'

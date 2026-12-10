@@ -1144,7 +1144,7 @@ export const APP_PROMPT = [
   '/rename <title>, /resume (reads out the old chats), /model (reads out the',
   'models) or /model <name>, /compact, /reflect on|off, /think, /nothink,',
   '/music on|off, /restart, /engine, /settings, /usage, /extract <site> (its code',
-  'as a skill). One block per answer. Never /key',
+  'to a folder). One block per answer. Never /key',
   'or /approve: those are theirs to type.',
   'Wumpy can hear this computer’s speakers and microphone and keep a transcript',
   'of a meeting, so never answer that you cannot listen to audio. You cannot',

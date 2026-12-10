@@ -137,8 +137,8 @@ export type CommandAction =
   | { kind: 'image'; prompt: string }
   /** `/browser`, `/browser <name>`, `/browser <site> <name|forget>` — which browser links open in (@shared/browsers). */
   | { kind: 'browser'; site: string; name: string }
-  /** `/extract <website or file> [as <name>]` — its code, saved as a skill (@shared/extract). */
-  | { kind: 'extract'; where: string; name: string; browser: string; rebuild?: boolean }
+  /** `/extract <website or file> [to <place>] [as <name>]` — its code, saved there (@shared/extract). */
+  | { kind: 'extract'; where: string; name: string; browser: string; to: string; rebuild?: boolean }
   /** `/update` — update Wumpy now, if it has not updated itself (main/updater.ts). */
   | { kind: 'update'; force: boolean }
   /** `/<skill> args` or `/skill <name> args` — run one of their skills (@shared/skills). */
@@ -992,36 +992,36 @@ export const COMMANDS: CommandSpec[] = forThisWindow([
   {
     name: 'extract',
     aliases: ['scrape', 'clone'],
-    hint: 'Pull a website’s code (HTML, CSS, JS) into a new skill — online, a localhost site, or an HTML file or folder; /extract edge <url> fetches it as Edge',
-    arg: '[browser] <website or file> [as <name>]',
+    hint: 'Save a page’s code (HTML, CSS, JS) where you say, Downloads if nowhere — a website, a localhost site, a file, or a browser page like chrome://dino',
+    arg: '[browser] <page> [to <folder>] [as <name>]',
     argRequired: true,
     run: (arg) => {
-      const { where, name, browser } = readExtractArgs(arg ?? '')
+      const { where, name, browser, to } = readExtractArgs(arg ?? '')
       return where
-        ? { kind: 'extract', where, name, browser }
+        ? { kind: 'extract', where, name, browser, to }
         : {
             kind: 'error',
             message:
-              'Usage: `/extract <website or file>`, for example `/extract example.com`, `/extract localhost:3000` or `/extract ~/site/index.html`. ' +
-              'Put a browser first to be served the page as that browser: `/extract edge <url>`. Add `as <name>` to name the skill.'
+              'Usage: `/extract <page> to <folder>`, for example `/extract example.com to downloads`, `/extract chrome://dino to desktop` or `/extract localhost:3000 to ~/sites`. ' +
+              'Told nowhere, it goes in Downloads. Put a browser first to be served the page as that browser: `/extract edge <url>`. Add `as <name>` to name the file.'
           }
     }
   },
   {
     name: 'replicate',
     aliases: ['rebuild', 'recreate'],
-    hint: 'Rebuild a page whose code can’t be fetched (chrome://dino, a site that blocks it, or one you describe) as a working offline copy, saved as a skill',
-    arg: '<page, address or description> [as <name>]',
+    hint: 'Have the model rebuild a page as one working offline file, saved where you say (Downloads if nowhere) — from an address or a description',
+    arg: '<page or description> [to <folder>] [as <name>]',
     argRequired: true,
     run: (arg) => {
-      const { where, name } = readExtractArgs(arg ?? '')
+      const { where, name, to } = readExtractArgs(arg ?? '')
       return where
-        ? { kind: 'extract', where, name, browser: '', rebuild: true }
+        ? { kind: 'extract', where, name, browser: '', to, rebuild: true }
         : {
             kind: 'error',
             message:
-              'Usage: `/replicate <page>`, for example `/replicate chrome://dino`, `/replicate example.com` or `/replicate a pomodoro timer page`. ' +
-              'Add `as <name>` to name the skill. `/extract` fetches the real code when it can, and rebuilds it when it can’t.'
+              'Usage: `/replicate <page> to <folder>`, for example `/replicate example.com to desktop` or `/replicate a pomodoro timer page`. ' +
+              'Told nowhere, it goes in Downloads. Add `as <name>` to name the file. `/extract` copies the real code when it can, and rebuilds only when it can’t.'
           }
     }
   },

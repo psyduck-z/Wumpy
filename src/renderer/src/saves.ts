@@ -10,6 +10,7 @@ import { setSkillCommands } from './commands'
  */
 export async function keepSaves(text: string, note: (content: string, error?: boolean) => void, incognito = false): Promise<void> {
   if (!text.includes('<')) return
+  await keepRebuild(text, note)
   const { remember, forget, skills } = savesIn(text)
   /* An incognito chat leaves memory as it found it: see App.tsx. */
   if (incognito && (remember.length || forget.length)) {
@@ -37,11 +38,8 @@ export async function keepSaves(text: string, note: (content: string, error?: bo
         (r.truncated ? ' — it is now longer than what each chat is sent, so the end is cut off. Trim it in Settings → Memory.' : '')
     )
   }
-  /* A rebuild's page (see @shared/extract replicaSkill) comes in the same
-     answer as its skill; main keeps it only for a skill made as a rebuild. */
-  const page = skills.length ? pageIn(text) : ''
   for (const skill of skills) {
-    const r = await window.wumpy.skills.save(page ? { ...skill, page } : skill).catch(() => null)
+    const r = await window.wumpy.skills.save(skill).catch(() => null)
     if (!r?.ok) {
       note(`Couldn't save the skill “${skill.name}”${r?.why ? `: ${r.why}` : '.'}`, true)
       continue
@@ -49,16 +47,37 @@ export async function keepSaves(text: string, note: (content: string, error?: bo
     note(
       r.did === 'removed'
         ? `Removed the skill “${r.name}”.`
-        : `${r.did === 'replaced' ? 'Updated' : 'Saved'} the skill “${r.name}” — run it as \`/${r.name}\`, and it is used whenever it comes up.` +
-            (r.page ? ` The rebuilt page is saved too: [open it](${fileLink(r.page)}).` : '')
+        : `${r.did === 'replaced' ? 'Updated' : 'Saved'} the skill “${r.name}” — run it as \`/${r.name}\`, and it is used whenever it comes up.`
     )
   }
   /* A skill saved is a command now, not at the next start. */
   if (skills.length) void window.wumpy.skills.list().then(setSkillCommands).catch(() => undefined)
 }
 
+/**
+ * A rebuild waiting for its page (/replicate, or /extract of something that
+ * could not be copied): the next finished answer with a whole page in it is
+ * saved where main chose, by its token. Once: a later page in the chat is
+ * a page in the chat, not this.
+ */
+let waiting: { token: string; file: string } | null = null
+
+export function awaitRebuild(token: string, file: string): void {
+  waiting = { token, file }
+}
+
+async function keepRebuild(text: string, note: (content: string, error?: boolean) => void): Promise<void> {
+  if (!waiting) return
+  const page = pageIn(text)
+  if (!page) return
+  const { token } = waiting
+  waiting = null
+  const r = await window.wumpy.extract.page(token, page).catch((err: unknown) => ({ ok: false, why: String(err), path: '' }))
+  note(r.ok ? `Saved the rebuild as \`${r.path}\` — [open it](${fileLink(r.path)}).` : `Couldn't save the rebuild: ${r.why}`, !r.ok)
+}
+
 /** A file:// link to a saved page, for a note's [open it]. */
-function fileLink(path: string): string {
+export function fileLink(path: string): string {
   const p = path.replace(/\\/g, '/')
   return `file://${p.startsWith('/') ? '' : '/'}${encodeURI(p)}`
 }

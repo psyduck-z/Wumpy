@@ -3,16 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { homedir } from 'node:os'
 import { basename, extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import {
-  cssImports,
-  excerpt,
-  pageAssets,
-  pageTitle,
-  readDesign,
-  readTarget,
-  type Design,
-  type SavedFile
-} from '@shared/extract'
+import { cssImports, pageAssets, pageTitle, readTarget, type SavedFile } from '@shared/extract'
+import { browserCopy } from './browsercopy'
+import { listBrowsers } from './browsers'
 
 /**
  * Fetches a page and the code it loads, and saves it all in a folder.
@@ -21,6 +14,11 @@ import {
  * computer: a page on the web is also loaded once in a hidden window, so a
  * site that builds itself with JavaScript is saved as it looks after its
  * scripts ran (rendered.html), not only as the empty shell it is served as.
+ * A browser's own page (chrome://dino) comes from the browser installed
+ * here: main/browsercopy.ts.
+ *
+ * The saved page points at the saved CSS and scripts, not the site's, so
+ * the copy works offline.
  */
 
 const MAX_PAGE = 3 * 1024 * 1024
@@ -36,9 +34,8 @@ export interface Extracted {
   /** The page as asked for: a URL, or the file's own path. */
   where: string
   files: SavedFile[]
-  design: Design
-  /** For the model: the head of the page and its CSS. */
-  excerpt: string
+  /** For a browser's own page: the browser it came from. */
+  from?: string
 }
 
 interface Got {
@@ -197,14 +194,22 @@ function localPage(raw: string, cwd: string): string | null {
  * Fetches `where` and saves it into `folder`, replacing whatever was there.
  */
 export async function extractSite(where: string, folder: string, cwd: string, as: Posing | null = null): Promise<Extracted> {
-  const empty: Design = { colours: [], fonts: [], variables: [], builtWith: [] }
-  const fail = (why: string): Extracted => ({ ok: false, why, title: '', where, files: [], design: empty, excerpt: '' })
+  const fail = (why: string): Extracted => ({ ok: false, why, title: '', where, files: [] })
   const target = readTarget(where)
   if (!target) return fail('That is not a web address or a file.')
-  if (target.kind === 'internal') return fail(`${target.url} is built into the browser: there is no code to download.`)
 
   let page: Got | null
   let base: string
+  let from: string | undefined
+  if (target.kind === 'internal') {
+    const copy = await browserCopy(target.url, await listBrowsers())
+    if ('why' in copy) return fail(copy.why)
+    rmSync(folder, { recursive: true, force: true })
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'index.html'), copy.html, 'utf8')
+    const files = [{ path: 'index.html', bytes: Buffer.byteLength(copy.html, 'utf8'), from: target.url }]
+    return { ok: true, title: copy.title && !/^[a-z-]+:\/\//i.test(copy.title) ? copy.title : target.url, where: target.url, files, from: copy.browser }
+  }
   if (target.kind === 'url') {
     page = await fetchText(target.url, MAX_PAGE, as)
     if (!page) return fail(`Could not load ${target.url}: it did not answer, or answered with an error.`)
@@ -230,16 +235,16 @@ export async function extractSite(where: string, folder: string, cwd: string, as
     writeFileSync(full, text, 'utf8')
     const bytes = Buffer.byteLength(text, 'utf8')
     total += bytes
+    const had = files.findIndex((f) => f.path === path)
+    if (had >= 0) files.splice(had, 1)
     files.push({ path, bytes, from })
   }
-  save('index.html', page.text, page.from)
 
-  /* Inline styles count towards the look: plenty of sites have no other CSS. */
-  let css = [...page.text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n')
-
-  const queue = pageAssets(page.text).map((a) => ({ ...a, from: base }))
+  /* The page's own CSS and scripts, each saved once, and where it went. */
+  const local = new Map<string, string>()
+  const queue = pageAssets(page.text).map((a) => ({ ...a, from: base, top: true }))
   const fetched = new Set<string>()
-  while (queue.length && files.length - 1 < MAX_ASSETS && total < MAX_TOTAL) {
+  while (queue.length && files.length < MAX_ASSETS && total < MAX_TOTAL) {
     const a = queue.shift()!
     let url: string
     try {
@@ -251,26 +256,36 @@ export async function extractSite(where: string, folder: string, cwd: string, as
     fetched.add(url)
     const got = await getAt(url, Math.min(MAX_ASSET, MAX_TOTAL - total), as)
     if (!got) continue
-    save(assetName(url, a.kind, taken), got.text, url)
-    if (a.kind === 'css') {
-      css += `\n${got.text}`
-      for (const href of cssImports(got.text)) queue.push({ kind: 'css', href, from: url })
-    }
+    const name = assetName(url, a.kind, taken)
+    save(name, got.text, url)
+    if (a.top) local.set(a.href, name)
+    if (a.kind === 'css') for (const href of cssImports(got.text)) queue.push({ kind: 'css', href, from: url, top: false })
   }
+  /* Pointed at the saved copies: the page works from the folder, offline. */
+  save('index.html', pointedAt(page.text, local), page.from)
 
   let html = page.text
   if (target.kind === 'url') {
     const after = await rendered(page.from, as)
     /* Only when the scripts changed something worth keeping. */
     if (after && Math.abs(after.length - page.text.length) > 200) {
-      save('rendered.html', after, page.from)
+      save('rendered.html', pointedAt(after, local), page.from)
       html = after
-      css += `\n${[...after.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n')}`
     }
   }
 
-  writeFileSync(join(folder, '.files.json'), JSON.stringify({ where: shown, files }, null, 1), 'utf8')
-  const design = readDesign(css, html)
   const title = pageTitle(html, target.kind === 'url' ? new URL(page.from).host : basename(page.from))
-  return { ok: true, title, where: shown, files, design, excerpt: excerpt({ title, where: shown, html, css, design, files }) }
+  /* The page first: it is what to open. */
+  files.sort((x, y) => (x.path === 'index.html' ? -1 : y.path === 'index.html' ? 1 : 0))
+  return { ok: true, title, where: shown, files, ...(from ? { from } : {}) }
+}
+
+/** The page with each of its CSS and script links pointed at the saved copy. */
+function pointedAt(html: string, local: ReadonlyMap<string, string>): string {
+  let out = html
+  for (const [href, path] of local) {
+    const esc = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    out = out.replace(new RegExp(`((?:href|src)\\s*=\\s*)(["']?)${esc}\\2`, 'gi'), (_m, attr: string, q: string) => `${attr}${q || '"'}${path}${q || '"'}`)
+  }
+  return out
 }

@@ -243,13 +243,13 @@ function readTagged(children: ReactNode, tag: string): string | null {
 
 /**
  * Links as react-markdown keeps them (web, mail), and one kind of local
- * file: a page Wumpy rebuilt, `.../skills/<name>/source/index.html`, which
- * the note after a rebuild links to. Main opens it only after checking it
- * is exactly that (main/skills.ts rebuiltPage); every other file:// link
- * is still blanked here and refused there.
+ * file: an .html page, which the note after /extract or /replicate links
+ * to. Main opens it only when it is a page it saved itself (main/
+ * extractions.ts opens); every other file:// link is blanked here or
+ * refused there.
  */
 export function keepUrl(url: string): string {
-  if (/^file:\/\/\/[^?#]*\/skills\/[a-z0-9-]+\/source\/index\.html$/i.test(url)) return url
+  if (/^file:\/\/\/[^?#]*\.html?$/i.test(url)) return url
   return defaultUrlTransform(url)
 }
 
