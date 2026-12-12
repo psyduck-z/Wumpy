@@ -50,6 +50,7 @@ export const SHARED_KEYS = [
   'speakRate',
   'pauseMusic',
   'dinoGame',
+  'dinoHigh',
   'reflect',
   'reflectRounds',
   'reflectModel',
@@ -114,6 +115,7 @@ function fitting(k: SharedKey, v: unknown): boolean {
     if (k === 'speakRate') return v >= 0.5 && v <= 3
     if (k === 'reflectRounds') return Number.isInteger(v) && v <= 10
     if (k === 'maxTurnMs') return v >= 10_000 && v <= 60 * 60_000
+    if (k === 'dinoHigh') return Number.isInteger(v) && v <= 99_999
     if (k === 'rankEveryMin') return Number.isInteger(v) && v >= RANK_EVERY_MIN.least && v <= RANK_EVERY_MIN.most
   }
   if (typeof v === 'string') {
@@ -169,6 +171,20 @@ export function merge(
     /* A model on one computer's Ollama is that computer's: not sent to a
        device that may not have it, and not overwritten by another's pick. */
     if (k === 'model' && (isLocalModel(current[k]) || isLocalModel(theirs.v))) continue
+    /* A high score is the highest, wherever and whenever it was reached:
+       600 here and 1000 there is 1000 on both, newer or not. */
+    if (k === 'dinoHigh') {
+      const mine = (current[k] as number) || 0
+      const score = theirs.v as number
+      /* The time goes with the score, and the same score settles on the
+         later time: so both end up the same to the byte, and stop syncing. */
+      if (score === mine) next[k] = Math.max(stamps[k] ?? 0, theirs.at)
+      if (score <= mine) continue
+      next[k] = theirs.at
+      patch[k] = score
+      changed.push(k)
+      continue
+    }
     if (!wins(theirs, { v: current[k], at: stamps[k] ?? 0 })) continue
     next[k] = theirs.at
     if (!same(current[k], theirs.v)) {
@@ -196,6 +212,7 @@ export function settingWords(keys: readonly SharedKey[]): string {
     voiceAutoStop: 'stop at a pause',
     pauseMusic: 'pause music',
     dinoGame: 'the dino game',
+    dinoHigh: 'the dino high score',
     reflect: 'reflect',
     autoRank: 're-ranking',
     rankEveryMin: 'how often it re-ranks',

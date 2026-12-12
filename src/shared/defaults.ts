@@ -78,6 +78,7 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   speakRate: 1.3,
   pauseMusic: true,
   dinoGame: true,
+  dinoHigh: 0,
   reflect: false,
   reflectRounds: 3,
   reflectModel: '',

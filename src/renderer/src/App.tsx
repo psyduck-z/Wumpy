@@ -536,6 +536,14 @@ export default function App(): React.JSX.Element {
     return next
   }, [])
 
+  /* A new best from the dino game. Main keeps the higher if two race. */
+  const saveDinoHigh = useCallback(
+    (score: number) => {
+      void patch({ dinoHigh: score })
+    },
+    [patch]
+  )
+
   // Keep the model's view of the app current. In an effect rather than in the
   // render body, which would write to a ref during render.
   useEffect(() => {
@@ -5141,7 +5149,7 @@ function namedControls(shot: Attachment): string[] {
         session does not.
       */}
       <div className="tab-keep" hidden={tab !== 'chat'}>
-      {(settings?.dinoGame ?? true) && <DinoStrip />}
+      {(settings?.dinoGame ?? true) && <DinoStrip high={settings?.dinoHigh ?? 0} onHigh={saveDinoHigh} />}
       <StatusBar
         model={model}
         ready={assistant?.ready ?? false}

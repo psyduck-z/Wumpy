@@ -1489,6 +1489,12 @@ function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.settingsSet, (_e, patch: Partial<WumpySettings>) => {
+    /* The dino best only goes up: a score from this device that crossed a
+       higher one arriving from another is dropped, not written over it. */
+    if (patch.dinoHigh !== undefined && !(patch.dinoHigh > (settings.get('dinoHigh') || 0))) {
+      const { dinoHigh: _lower, ...rest } = patch
+      patch = rest
+    }
     const next = settings.patch(patch)
     if (patch.hotkeys) applyHotkeys()
     if (patch.tallWidth || patch.compactWidth || patch.compactHeight) panel.applyGeometry()
@@ -3908,10 +3914,12 @@ void app.whenReady().then(async () => {
         if (name === SHARED_SETTINGS) {
           if (settings.get('shareSettings') === false) return false
           const took = share.take(text)
-          if (took.changed.length) {
+          /* A new dino best shows itself on the game's own HI: not a note in the chat. */
+          const told = took.changed.filter((k) => k !== 'dinoHigh')
+          if (told.length) {
             if (took.patch.model) void refreshModels()
             tray?.refresh()
-            const line = `Settings from **${from ?? 'another device'}**: ${settingWords(took.changed)}.`
+            const line = `Settings from **${from ?? 'another device'}**: ${settingWords(told)}.`
             journal.add('skill', line.replace(/\*\*/g, ''))
             panel?.send(IPC.syncNote, line)
           }

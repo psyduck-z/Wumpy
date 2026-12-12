@@ -91,6 +91,25 @@ into(y, x)
 check('changed at the very same moment: both still agree', [x.values.model, y.values.model], ['y/two', 'y/two'])
 check('in words', S.settingWords(['model', 'thinking', 'speakVoice']), 'the model, thinking, the voice')
 
+/* The dino best score: the highest anywhere, not the newest. */
+{
+  const pc = { values: { ...DEF, dinoHigh: 1000 }, stamps: { dinoHigh: t0 + 10 } }
+  const laptop = { values: { ...DEF, dinoHigh: 600 }, stamps: { dinoHigh: t0 + 50 } }
+  check('600 newer on one, 1000 older on the other: the 600 does not win', [into(pc, laptop), pc.values.dinoHigh], [[], 1000])
+  check('and the 1000 reaches the other', [into(laptop, pc), laptop.values.dinoHigh], [['dinoHigh'], 1000])
+  check('then both say the same', S.shareText(pc.values, pc.stamps).text === S.shareText(laptop.values, laptop.stamps).text, true)
+  check('and stay that way', [into(pc, laptop), into(laptop, pc)], [[], []])
+  pc.values.dinoHigh = 1200
+  pc.stamps.dinoHigh = t0 + 5
+  check('a new best, however its clock reads, still travels', [into(laptop, pc), laptop.values.dinoHigh], [['dinoHigh'], 1200])
+  const same = (at) => ({ values: { ...DEF, dinoHigh: 700 }, stamps: { dinoHigh: at } })
+  const [p, q] = [same(t0 + 1), same(t0 + 9)]
+  into(p, q)
+  into(q, p)
+  check('the same best reached on both: they settle', S.shareText(p.values, p.stamps).text === S.shareText(q.values, q.stamps).text, true)
+  check('a score that is not one is refused', Object.keys(S.readShared(JSON.stringify({ v: 1, s: { dinoHigh: [1.5, t0] } }), t0)).concat(Object.keys(S.readShared(JSON.stringify({ v: 1, s: { dinoHigh: [1e9, t0] } }), t0))), [])
+}
+
 /* ------------------------------------------------ four devices, for real */
 
 const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16)

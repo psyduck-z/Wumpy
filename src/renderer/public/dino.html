@@ -691,6 +691,10 @@ body.played #hint { display: none; }
     if (this.distanceRan > this.highestScore) {
     this.highestScore = Math.ceil(this.distanceRan);
     this.distanceMeter.setHighScore(this.highestScore);
+    // To Wumpy, which keeps it and shares the best with the other devices.
+    if (window.parent !== window) {
+    window.parent.postMessage({ dinoHigh: this.distanceMeter.getActualDistance(this.highestScore) }, '*');
+    }
     }
     // Reset the time clock.
     this.time = getTimeStamp();
@@ -2072,6 +2076,17 @@ body.played #hint { display: none; }
     var r = Runner.instance_;
     if (e.data === 'dino:pause' && r.activated && !r.crashed && !r.playingIntro) r.stop();
     if (e.data === 'dino:resume' && r.paused && r.started && !r.crashed) r.play();
+    /* The best score Wumpy knows, this device's or another's: only ever up.
+       Before the first run it is drawn now; otherwise with the next frame. */
+    var best = e.data && e.data.dinoHigh;
+    if (typeof best === 'number' && best > 0 && best <= 99999) {
+      var px = Math.ceil(best / r.distanceMeter.config.COEFFICIENT);
+      if (px > r.highestScore) {
+        r.highestScore = px;
+        r.distanceMeter.setHighScore(px);
+        if (!r.started && !r.activated) r.distanceMeter.update(0, 0);
+      }
+    }
   });
 </script>
 </body>

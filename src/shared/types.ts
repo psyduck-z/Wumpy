@@ -670,6 +670,11 @@ export interface WumpySettings {
    */
   dinoGame: boolean
   /**
+   * The dino game's best score, as it shows it ("HI 01000"). Shared as the
+   * highest any device has reached, not the newest: see settingsync.merge.
+   */
+  dinoHigh: number
+  /**
    * Self-reflection (/reflect): once the model has finished a task, a mentor
    * reviews it - on the other key where there are two - and the work goes
    * back for another pass until the mentor accepts it. See shared/reflect.ts.
