@@ -612,7 +612,7 @@ body.played #hint { display: none; }
     }
     if (!this.tRex.jumping) {
     this.playSound(this.soundFx.BUTTON_PRESS);
-    this.tRex.startJump();
+    this.tRex.startJump(this.currentSpeed);
     }
     }
     if (this.crashed && e.type == Runner.events.TOUCHSTART &&
@@ -634,7 +634,9 @@ body.played #hint { display: none; }
     var keyCode = String(e.keyCode);
     var isjumpKey = Runner.keycodes.JUMP[keyCode] ||
     e.type == Runner.events.TOUCHEND ||
-    e.type == Runner.events.MOUSEDOWN;
+    e.type == Runner.events.MOUSEDOWN ||
+    // Letting go of the click ends the jump too: click for a hop, hold for high.
+    (e.type == Runner.events.MOUSEUP && e.button === 0);
     if (this.isRunning() && isjumpKey) {
     this.tRex.endJump();
     } else if (Runner.keycodes.DUCK[keyCode]) {
@@ -1245,14 +1247,20 @@ body.played #hint { display: none; }
     * T-rex player config.
     * @enum {number}
     */
+    // A tap is a low hop and a hold a high jump, always: in Chrome a quick
+    // enough tap gave the full jump. A tap rises about 64 - over a small
+    // cactus easily, over a big one only with good timing (about 90ms of
+    // leeway at the start speed, where a hold has Chrome's 250ms). Held,
+    // about 93, to the top of the strip. Measured frame by frame against the cacti at speeds 6-12,
+    // beside Chrome's own trex.ts (drop -5, min and max 30).
     Trex.config = {
-    DROP_VELOCITY: -5,
+    DROP_VELOCITY: -3,
     GRAVITY: 0.6,
     HEIGHT: 47,
     INIITAL_JUMP_VELOCITY: -10,
     INTRO_DURATION: 1500,
-    MAX_JUMP_HEIGHT: 30,
-    MIN_JUMP_HEIGHT: 30,
+    MAX_JUMP_HEIGHT: 10,
+    MIN_JUMP_HEIGHT: 52,
     SPEED_DROP_COEFFICIENT: 3,
     SPRITE_WIDTH: 262,
     START_X_POS: 50,
@@ -1409,11 +1417,13 @@ body.played #hint { display: none; }
     /**
     * Initialise a jump.
     */
-    startJump: function() {
+    startJump: function(speed) {
     if (!this.jumping) {
     this.update(0, Trex.status.JUMPING);
-    this.jumpVelocity = this.config.INIITAL_JUMP_VELOCITY;
+    // A little stronger the faster it runs, as in Chrome today.
+    this.jumpVelocity = this.config.INIITAL_JUMP_VELOCITY - (speed || 0) / 10;
     this.jumping = true;
+    this.jumpReleased = false;
     this.reachedMinHeight = false;
     this.speedDrop = false;
     }
@@ -1422,6 +1432,9 @@ body.played #hint { display: none; }
     * Jump is complete, falling down.
     */
     endJump: function() {
+    // Let go before the low hop's height: remembered, and cut there. It
+    // was ignored, so the quickest taps gave the highest jump.
+    this.jumpReleased = true;
     if (this.reachedMinHeight &&
     this.jumpVelocity < this.config.DROP_VELOCITY) {
     this.jumpVelocity = this.config.DROP_VELOCITY;
@@ -1445,6 +1458,7 @@ body.played #hint { display: none; }
     // Minimum height has been reached.
     if (this.yPos < this.minJumpHeight || this.speedDrop) {
     this.reachedMinHeight = true;
+    if (this.jumpReleased) this.endJump();
     }
     // Reached max height
     if (this.yPos < this.config.MAX_JUMP_HEIGHT || this.speedDrop) {
