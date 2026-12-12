@@ -16,9 +16,9 @@
 :root { color-scheme: dark; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; cursor: pointer; }
 /* Drawn full size and scaled: its own width is the strip's divided by the scale. */
-#game { width: calc((100vw - 16px) / 0.45); height: 150px; transform: scale(0.45); position: absolute; left: 8px; bottom: 0; transform-origin: 0 100%; }
-.runner-container { height: 150px; overflow: hidden; }
-.runner-canvas { filter: invert(1); opacity: 0.85; height: 150px; }
+#game { width: calc((100vw - 16px) / 0.45); height: 170px; transform: scale(0.45); position: absolute; left: 8px; bottom: 0; transform-origin: 0 100%; }
+.runner-container { height: 170px; overflow: hidden; }
+.runner-canvas { filter: invert(1); opacity: 0.85; height: 170px; }
 #offline-resources { display: none; }
 /* The switch and the hint, at the strip's own size. */
 .slow-speed-option { position: fixed; top: 3px; left: 6px; z-index: 2; align-items: center; display: flex; gap: 2px; font: 10px/1 system-ui, sans-serif; color: rgb(134 134 140); cursor: pointer; }
@@ -117,6 +117,8 @@ body.played #hint { display: none; }
     * Default game configuration.
     * @enum {number}
     */
+    /** Room above the 150 the game is laid out in: the high jump peaks just above its top. */
+    var HEADROOM = 20;
     Runner.config = {
     ACCELERATION: 0.001,
     BG_CLOUD_SPEED: 0.2,
@@ -317,11 +319,12 @@ body.played #hint { display: none; }
     this.containerEl.className = Runner.classes.CONTAINER;
     // Player canvas container.
     this.canvas = createCanvas(this.containerEl, this.dimensions.WIDTH,
-    this.dimensions.HEIGHT, Runner.classes.PLAYER);
+    this.dimensions.HEIGHT + HEADROOM, Runner.classes.PLAYER);
     this.canvasCtx = this.canvas.getContext('2d');
     this.canvasCtx.fillStyle = '#f7f7f7';
     this.canvasCtx.fill();
     Runner.updateCanvasScaling(this.canvas);
+    this.canvasCtx.translate(0, HEADROOM);
     // Horizon contains clouds, obstacles and the ground.
     this.horizon = new Horizon(this.canvas, this.images, this.dimensions,
     this.config.GAP_COEFFICIENT);
@@ -407,8 +410,9 @@ body.played #hint { display: none; }
     // Redraw the elements back onto the canvas.
     if (this.canvas) {
     this.canvas.width = this.dimensions.WIDTH;
-    this.canvas.height = this.dimensions.HEIGHT;
+    this.canvas.height = this.dimensions.HEIGHT + HEADROOM;
     Runner.updateCanvasScaling(this.canvas);
+    this.canvasCtx.translate(0, HEADROOM);
     this.distanceMeter.calcXPos(this.dimensions.WIDTH);
     this.clearCanvas();
     this.horizon.update(0, 0, true);
@@ -416,7 +420,7 @@ body.played #hint { display: none; }
     // Outer container and distance meter.
     if (this.activated || this.crashed) {
     this.containerEl.style.width = this.dimensions.WIDTH + 'px';
-    this.containerEl.style.height = this.dimensions.HEIGHT + 'px';
+    this.containerEl.style.height = this.dimensions.HEIGHT + HEADROOM + 'px';
     this.distanceMeter.update(0, Math.ceil(this.distanceRan));
     this.stop();
     } else {
@@ -474,8 +478,8 @@ body.played #hint { display: none; }
     this.onVisibilityChange.bind(this));
     },
     clearCanvas: function() {
-    this.canvasCtx.clearRect(0, 0, this.dimensions.WIDTH,
-    this.dimensions.HEIGHT);
+    this.canvasCtx.clearRect(0, -HEADROOM, this.dimensions.WIDTH,
+    this.dimensions.HEIGHT + HEADROOM);
     },
     /**
     * Update the game frame.

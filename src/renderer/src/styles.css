@@ -4334,7 +4334,7 @@ input.field {
 /* The T-rex game above the status bar (components/DinoStrip.tsx). */
 .dino-strip {
   flex: none;
-  height: 68px;
+  height: 78px;
   border-top: 1px solid rgb(var(--border));
 }
 .dino-strip iframe {
