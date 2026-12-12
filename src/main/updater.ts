@@ -410,7 +410,7 @@ async function tryAsked(): Promise<void> {
     if (!(await stillNewest())) return again(5 * 60_000)
     if (asked !== a) return
     asked = null
-    deps.restart('to start the update another device asked for')
+    deps.restart(state.next ? `to install Wumpy ${state.next}, which another device asked for` : 'to start the update another device asked for')
     return
   }
   if (state.stage === 'downloading' || state.stage === 'installing' || state.stage === 'checking') return again(30_000)

@@ -2046,7 +2046,22 @@ function namedControls(shot: Attachment): string[] {
    * "That chat could not be opened."
    */
   const restartRef = useRef<(why: string) => Promise<void>>(async () => {})
+  /*
+   * What the panel shows while it restarts. "it just like freezes which kinda
+   * confuses me for a sec": the panel used to sit as it was, not answering,
+   * until the process went - most of all on Windows, where the installer
+   * then runs with nothing on screen. Now it says what is happening, painted
+   * before anything else starts, and goes again if the restart never comes.
+   */
+  const [restartingFor, setRestartingFor] = useState<string | null>(null)
   restartRef.current = async (why: string): Promise<void> => {
+    setRestartingFor(why)
+    window.setTimeout(() => setRestartingFor(null), 90_000)
+    /* Painted first; a hidden window may never paint, so not for long. */
+    await Promise.race([
+      new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))),
+      new Promise((late) => window.setTimeout(late, 150))
+    ])
     const real = chat.messages.filter((m) => !m.local)
     let keep = false
     if (real.length && (settings?.autoSave ?? true) && !incognito) {
@@ -4909,6 +4924,7 @@ function namedControls(shot: Attachment): string[] {
       className={`panel dock-${dock} ${compact ? 'is-compact' : 'is-tall'}${incognito ? ' is-incognito' : ''}`}
       data-theme="dark"
     >
+      {restartingFor !== null && <RestartCover why={restartingFor} />}
       <Header
         status={assistant}
         dock={dock}
@@ -5341,4 +5357,22 @@ function endOfReplyLabel(stats: ChatStats): string {
   if (stats.speed !== null) parts.push(`${stats.speed.toFixed(1)} tok/s`)
   if (stats.lastCompletionTokens !== null) parts.push(`${stats.lastCompletionTokens} tok`)
   return parts.length ? parts.join(' · ') : 'end of reply'
+}
+
+/** Over the whole panel while Wumpy restarts, so it never just looks stuck. */
+function RestartCover({ why }: { why: string }) {
+  const version = /install Wumpy (\d[\w.-]*)/.exec(why)?.[1]
+  const updating = Boolean(version) || /updated|update/i.test(why)
+  const windows = window.wumpy.platform === 'win32'
+  return (
+    <div className="restart-cover" role="status" aria-live="polite">
+      <span className="restart-spinner" aria-hidden />
+      <strong>{version ? `Updating to Wumpy ${version}` : updating ? 'Starting the updated Wumpy' : 'Restarting Wumpy'}</strong>
+      <span>
+        {version && windows
+          ? 'The window closes while it installs and opens again by itself, in about half a minute.'
+          : 'Back in a few seconds.'}
+      </span>
+    </div>
+  )
 }

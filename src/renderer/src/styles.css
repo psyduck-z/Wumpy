@@ -4345,3 +4345,43 @@ input.field {
   background: transparent;
   color-scheme: dark;
 }
+
+/* Over the panel while it restarts or updates (RestartCover). */
+.restart-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  border-radius: inherit;
+  background: rgb(var(--bg) / 0.94);
+  color: rgb(var(--text));
+  text-align: center;
+  cursor: progress;
+}
+.restart-cover strong {
+  font-size: 15px;
+}
+.restart-cover > span:last-child {
+  color: rgb(var(--muted));
+  font-size: 12px;
+  max-width: 300px;
+}
+.restart-spinner {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 4px;
+  border: 2px solid rgb(var(--border));
+  border-top-color: rgb(var(--accent));
+  border-radius: 50%;
+  animation: restart-spin 0.8s linear infinite;
+}
+@keyframes restart-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
