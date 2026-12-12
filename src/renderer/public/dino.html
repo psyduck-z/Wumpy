@@ -21,15 +21,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .runner-canvas { filter: invert(1); opacity: 0.85; height: 170px; }
 #offline-resources { display: none; }
 /* The switch and the hint, at the strip's own size. */
-.slow-speed-option { position: fixed; top: 3px; left: 6px; z-index: 2; align-items: center; display: flex; gap: 2px; font: 10px/1 system-ui, sans-serif; color: rgb(134 134 140); cursor: pointer; }
+.dino-switches { position: fixed; top: 3px; left: 6px; z-index: 2; display: flex; gap: 10px; }
+.slow-speed-option { align-items: center; display: flex; gap: 2px; font: 10px/1 system-ui, sans-serif; color: rgb(134 134 140); cursor: pointer; }
 .slow-speed-option [type=checkbox] { opacity: 0; pointer-events: none; position: absolute; }
 .slow-speed-toggle { position: relative; width: 20px; height: 10px; margin-left: 3px; }
 .slow-speed-toggle::before { content: ''; position: absolute; inset: 2px 0; background: rgb(255 255 255 / 0.18); border-radius: 4px; }
 .slow-speed-toggle::after { content: ''; position: absolute; top: 1px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: rgb(190 190 196); transition: left 100ms; }
 .slow-speed-option [type=checkbox]:checked + .slow-speed-toggle::before { background: rgb(249 115 22 / 0.45); }
 .slow-speed-option [type=checkbox]:checked + .slow-speed-toggle::after { left: 12px; background: rgb(249 115 22); }
-body.playing .slow-speed-option { display: none; }
-#hint { position: fixed; top: 4px; left: 72px; font: 10px/1 system-ui, sans-serif; color: rgb(134 134 140); pointer-events: none; }
+body.playing .dino-switches { display: none; }
+/* White, as Chrome's is out of dark mode: the drawing as it is, on white. */
+body.light { background: #fff; }
+body.light .runner-canvas { filter: none; opacity: 1; }
+body.light .slow-speed-option, body.light #hint { color: rgb(95 99 104); }
+body.light .slow-speed-toggle::before { background: rgb(0 0 0 / 0.15); }
+body.light .slow-speed-toggle::after { background: rgb(120 120 126); }
+#hint { position: fixed; top: 4px; left: 128px; font: 10px/1 system-ui, sans-serif; color: rgb(134 134 140); pointer-events: none; }
 body.played #hint { display: none; }
 </style>
 <script>
@@ -147,7 +154,8 @@ body.played #hint { display: none; }
     * speed up, a lower top speed, closer obstacles. Remembered.
     */
     Runner.normalSpeedConfig = {ACCELERATION: 0.001, GAP_COEFFICIENT: 0.6, MAX_SPEED: 12, SPEED: 6};
-    Runner.slowSpeedConfig = {ACCELERATION: 0.0005, GAP_COEFFICIENT: 0.3, MAX_SPEED: 9, SPEED: 4.2};
+    // Gaps 0.7, not 0.3: its jump is longer (Trex.slowJump) and needs room to land.
+    Runner.slowSpeedConfig = {ACCELERATION: 0.0005, GAP_COEFFICIENT: 0.7, MAX_SPEED: 9, SPEED: 4.2};
     Runner.isSlow = function() {
     try { return localStorage.getItem('dino-start-slower') === '1'; } catch (e) { return false; }
     };
@@ -156,6 +164,7 @@ body.played #hint { display: none; }
     var values = slow ? Runner.slowSpeedConfig : Runner.normalSpeedConfig;
     for (var key in values) runner.config[key] = values[key];
     if (runner.horizon) runner.horizon.gapCoefficient = runner.config.GAP_COEFFICIENT;
+    if (runner.tRex) runner.tRex.setJumpStyle(slow);
     runner.setSpeed(runner.config.SPEED);
     };
     Runner.defaultDimensions = {
@@ -348,6 +357,10 @@ body.played #hint { display: none; }
     * be changed before a run or after a crash, not in the middle of one.
     */
     createSlowToggle: function() {
+    var switches = document.createElement('div');
+    switches.className = 'dino-switches';
+    // Outside the scaled game, so they are drawn at the strip's own size.
+    document.body.appendChild(switches);
     var label = document.createElement('label');
     label.className = 'slow-speed-option';
     label.appendChild(document.createTextNode('Slower'));
@@ -368,9 +381,34 @@ body.played #hint { display: none; }
     // Space on the focused switch would flip it, not jump.
     box.addEventListener('keydown', function(e) { if (e.keyCode == 32) e.preventDefault(); });
     this.slowSpeedCheckbox = box;
-    // Outside the scaled game, so it is drawn at the strip's own size.
-    document.body.appendChild(label);
+    switches.appendChild(label);
+    switches.appendChild(this.createLightToggle());
     this.updateSlowToggle();
+    },
+    /** "it doesn't have white mode": the white game, switched here and remembered. */
+    createLightToggle: function() {
+    var light = false;
+    try { light = localStorage.getItem('dino-light') === '1'; } catch (e) {}
+    document.body.classList.toggle('light', light);
+    var label = document.createElement('label');
+    label.className = 'slow-speed-option';
+    label.appendChild(document.createTextNode('Light'));
+    var box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = light;
+    var knob = document.createElement('span');
+    knob.className = 'slow-speed-toggle';
+    label.appendChild(box);
+    label.appendChild(knob);
+    label.addEventListener('mousedown', function(e) { e.stopPropagation(); });
+    label.addEventListener('mouseup', function(e) { e.stopPropagation(); });
+    box.addEventListener('change', function() {
+    document.body.classList.toggle('light', box.checked);
+    try { localStorage.setItem('dino-light', box.checked ? '1' : '0'); } catch (e) {}
+    box.blur();
+    });
+    box.addEventListener('keydown', function(e) { if (e.keyCode == 32) e.preventDefault(); });
+    return label;
     },
     updateSlowToggle: function() {
     var running = this.activated && !this.crashed;
@@ -1268,8 +1306,18 @@ body.played #hint { display: none; }
     SPEED_DROP_COEFFICIENT: 3,
     SPRITE_WIDTH: 262,
     START_X_POS: 50,
-    WIDTH: 44
+    WIDTH: 44,
+    SPEED_SHARE: 10
     };
+    /*
+    * The jump for each speed. "Slower" kept the full-speed jump while
+    * running at 4.2, so it went nearly straight up and down: "when I just
+    * do a short jump, I just nearly jump vertical". Its own is floatier -
+    * about as high, half as long again across (a tap 160 not 109, held 214
+    * not 151) - and a tap still just clears a big cactus.
+    */
+    Trex.normalJump = {DROP_VELOCITY: -3, GRAVITY: 0.6, INIITAL_JUMP_VELOCITY: -10, MAX_JUMP_HEIGHT: 10, MIN_JUMP_HEIGHT: 52, SPEED_SHARE: 10};
+    Trex.slowJump = {DROP_VELOCITY: -2.6, GRAVITY: 0.28, INIITAL_JUMP_VELOCITY: -7.1, MAX_JUMP_HEIGHT: 14, MIN_JUMP_HEIGHT: 42, SPEED_SHARE: 20};
     /**
     * Used in collision detection.
     * @type {Array.<CollisionBox>}
@@ -1329,7 +1377,7 @@ body.played #hint { display: none; }
     this.groundYPos = Runner.defaultDimensions.HEIGHT - this.config.HEIGHT -
     Runner.config.BOTTOM_PAD;
     this.yPos = this.groundYPos;
-    this.minJumpHeight = this.groundYPos - this.config.MIN_JUMP_HEIGHT;
+    this.setJumpStyle(Runner.isSlow());
     this.draw(0, 0);
     this.update(0, Trex.status.WAITING);
     },
@@ -1337,6 +1385,11 @@ body.played #hint { display: none; }
     * Setter for the jump velocity.
     * The approriate drop velocity is also set.
     */
+    setJumpStyle: function(slow) {
+    var values = slow ? Trex.slowJump : Trex.normalJump;
+    for (var key in values) this.config[key] = values[key];
+    this.minJumpHeight = this.groundYPos - this.config.MIN_JUMP_HEIGHT;
+    },
     setJumpVelocity: function(setting) {
     this.config.INIITAL_JUMP_VELOCITY = -setting;
     this.config.DROP_VELOCITY = -setting / 2;
@@ -1425,7 +1478,7 @@ body.played #hint { display: none; }
     if (!this.jumping) {
     this.update(0, Trex.status.JUMPING);
     // A little stronger the faster it runs, as in Chrome today.
-    this.jumpVelocity = this.config.INIITAL_JUMP_VELOCITY - (speed || 0) / 10;
+    this.jumpVelocity = this.config.INIITAL_JUMP_VELOCITY - (speed || 0) / this.config.SPEED_SHARE;
     this.jumping = true;
     this.jumpReleased = false;
     this.reachedMinHeight = false;
@@ -1841,52 +1894,44 @@ body.played #hint { display: none; }
     /**
     * Draw the horizon line.
     */
-    draw: function() {
-    this.canvasCtx.drawImage(this.image, this.sourceXPos[0], 0,
-    this.sourceDimensions.WIDTH, this.sourceDimensions.HEIGHT,
-    this.xPos[0], this.yPos,
-    this.dimensions.WIDTH, this.dimensions.HEIGHT);
-    this.canvasCtx.drawImage(this.image, this.sourceXPos[1], 0,
-    this.sourceDimensions.WIDTH, this.sourceDimensions.HEIGHT,
-    this.xPos[1], this.yPos,
-    this.dimensions.WIDTH, this.dimensions.HEIGHT);
-    // The strip is wider than the two pieces' 1200: the same two again, to its end.
-    var shown = Runner.instance_ ? Runner.instance_.dimensions.WIDTH : 0;
-    var last = Math.max(this.xPos[0], this.xPos[1]);
-    for (var x = last + this.dimensions.WIDTH, i = 0; x < shown; x += this.dimensions.WIDTH, i++) {
-    this.canvasCtx.drawImage(this.image, this.sourceXPos[i % 2], 0,
-    this.sourceDimensions.WIDTH, this.sourceDimensions.HEIGHT,
-    x, this.yPos,
-    this.dimensions.WIDTH, this.dimensions.HEIGHT);
-    }
-    },
-    /**
-    * Update the x position of an indivdual piece of the line.
-    * @param {number} pos Line position.
-    * @param {number} increment
+    /*
+    * As many pieces as the strip needs, each with its own bumps, end to end.
+    * There were two, as in a 600-wide game, and the rest of the strip drew
+    * copies of them: when one came round with new bumps, every copy changed
+    * at once and the ground jumped about.
     */
-    updateXPos: function(pos, increment) {
-    var line1 = pos;
-    var line2 = pos == 0 ? 1 : 0;
-    this.xPos[line1] -= increment;
-    this.xPos[line2] = this.xPos[line1] + this.dimensions.WIDTH;
-    if (this.xPos[line1] <= -this.dimensions.WIDTH) {
-    this.xPos[line1] += this.dimensions.WIDTH * 2;
-    this.xPos[line2] = this.xPos[line1] - this.dimensions.WIDTH;
-    this.sourceXPos[line1] = this.getRandomType();
+    pieces: function() {
+    var shown = Runner.instance_ ? Runner.instance_.dimensions.WIDTH : 0;
+    var want = Math.max(2, Math.ceil(shown / this.dimensions.WIDTH) + 1);
+    while (this.xPos.length < want) {
+    this.xPos.push(Math.max.apply(null, this.xPos) + this.dimensions.WIDTH);
+    this.sourceXPos.push(this.getRandomType());
+    }
+    },
+    draw: function() {
+    this.pieces();
+    for (var i = 0; i < this.xPos.length; i++) {
+    this.canvasCtx.drawImage(this.image, this.sourceXPos[i], 0,
+    this.sourceDimensions.WIDTH, this.sourceDimensions.HEIGHT,
+    this.xPos[i], this.yPos,
+    this.dimensions.WIDTH, this.dimensions.HEIGHT);
     }
     },
     /**
-    * Update the horizon line.
+    * Update the horizon line: every piece moves left, and one that has gone
+    * off the left comes round after the last, with new bumps.
     * @param {number} deltaTime
     * @param {number} speed
     */
     update: function(deltaTime, speed) {
     var increment = Math.floor(speed * (FPS / 1000) * deltaTime);
-    if (this.xPos[0] <= 0) {
-    this.updateXPos(0, increment);
-    } else {
-    this.updateXPos(1, increment);
+    this.pieces();
+    for (var i = 0; i < this.xPos.length; i++) this.xPos[i] -= increment;
+    for (i = 0; i < this.xPos.length; i++) {
+    if (this.xPos[i] <= -this.dimensions.WIDTH) {
+    this.xPos[i] = Math.max.apply(null, this.xPos) + this.dimensions.WIDTH;
+    this.sourceXPos[i] = this.getRandomType();
+    }
     }
     this.draw();
     },
@@ -1894,8 +1939,7 @@ body.played #hint { display: none; }
     * Reset horizon to the starting position.
     */
     reset: function() {
-    this.xPos[0] = 0;
-    this.xPos[1] = HorizonLine.dimensions.WIDTH;
+    for (var i = 0; i < this.xPos.length; i++) this.xPos[i] = i * this.dimensions.WIDTH;
     }
     };
     //******************************************************************************
@@ -1978,7 +2022,8 @@ body.played #hint { display: none; }
     }
     var lastCloud = this.clouds[numClouds - 1];
     // Check for adding a new cloud.
-    if (numClouds < this.config.MAX_CLOUDS &&
+    // Six to every 600 across: six for the whole wide strip left long stretches of empty sky.
+    if (numClouds < this.config.MAX_CLOUDS * Math.max(1, this.dimensions.WIDTH / 600) &&
     (this.dimensions.WIDTH - lastCloud.xPos) > lastCloud.cloudGap &&
     this.cloudFrequency > Math.random()) {
     this.addCloud();
