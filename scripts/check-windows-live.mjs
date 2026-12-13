@@ -151,6 +151,7 @@ if (MODEL) {
   stopOllama()
   await wait(2000)
   await round('Ollama not running yet, as after a reboot')
+  console.log(`Ollama answering after Wumpy started it: ${await up()}`)
   /* The model unloaded, so opening Wumpy again loads it again. */
   await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model: MODEL, keep_alive: 0 }) }).catch(() => undefined)
   await wait(3000)
@@ -213,6 +214,10 @@ const wumpyLog = join(userData, 'wumpy.log')
 if (existsSync(wumpyLog)) {
   console.log('\nWhat Wumpy wrote about Ollama:')
   for (const l of readFileSync(wumpyLog, 'utf8').split(/\r?\n/)) if (/ollama|graphics|warm|answering/i.test(l)) console.log('  ' + l.slice(0, 240))
+}
+for (const f of ['app.log', 'server.log']) {
+  const file = join(process.env.LOCALAPPDATA ?? '', 'Ollama', f)
+  if (MODEL && existsSync(file)) console.log(`\nOllama's ${f}, last lines:\n${readFileSync(file, 'utf8').split(/\r?\n/).slice(-40).map((l) => '  ' + l.slice(0, 240)).join('\n')}`)
 }
 for (const w of wrong) console.log(`WRONG: ${w}`)
 process.exit(consoles || wrong.length ? 1 : 0)
