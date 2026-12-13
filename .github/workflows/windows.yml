@@ -114,6 +114,11 @@ jobs:
           $p = Start-Process -PassThru "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES'
           $p.WaitForExit()
           Get-ChildItem "$env:LOCALAPPDATA\Programs\Ollama" | Select-Object -First 8 Name
+      - name: How Ollama's app is started, tried one way at a time
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node scripts/probe-ollama-start.mjs
       - name: No console windows with Ollama, live on Windows
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
