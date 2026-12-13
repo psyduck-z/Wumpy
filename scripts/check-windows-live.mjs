@@ -13,7 +13,7 @@
  *   node scripts/check-windows-live.mjs
  */
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -31,8 +31,11 @@ if (!exe) {
 const app = join(unpacked, exe)
 const dir = mkdtempSync(join(tmpdir(), 'wumpy-windows-'))
 const userData = join(dir, 'user-data')
+mkdirSync(userData, { recursive: true })
 const log = join(dir, 'watch.log')
-const SECONDS = 110
+/* `--ollama=<model>`: with Ollama installed, Wumpy on that model - from Ollama not running, then again with it running. */
+const MODEL = process.argv.find((a) => a.startsWith('--ollama='))?.slice(9) ?? ''
+const ROUND_MS = 70_000
 
 const watcher = `
 $ErrorActionPreference = 'Continue'
@@ -67,8 +70,8 @@ $seen = @{}
 foreach ($w in [Win]::Visible()) { $seen[$w.Split("\`t")[0]] = 1 }
 $front = ''
 Say "READY"
-$end = (Get-Date).AddSeconds(${SECONDS + 15})
-while ((Get-Date) -lt $end) {
+$end = (Get-Date).AddSeconds(900)
+while ((Get-Date) -lt $end -and -not (Test-Path -LiteralPath '${join(dir, 'stop').replace(/'/g, "''")}')) {
   foreach ($e in @(Get-Event -SourceIdentifier started -ErrorAction SilentlyContinue)) {
     $p = $e.SourceEventArgs.NewEvent
     $line = ''
@@ -110,19 +113,52 @@ const stamp = async (what) => {
   }
 }
 const launch = (args) => spawn(app, [`--user-data-dir=${userData}`, ...args], { stdio: 'ignore', detached: false })
-
-await stamp('started as at login (--hidden)')
-const first = launch(['--hidden'])
-await wait(40_000)
-await stamp('opened (a second launch)')
-launch([])
-await wait((SECONDS - 40) * 1000)
-await stamp('quitting')
-try {
-  execFileSync('taskkill', ['/PID', String(first.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-} catch {
-  /* gone already */
+const ollamaDir = join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama')
+const API = 'http://127.0.0.1:11434'
+const quiet = (file, args) => {
+  try {
+    execFileSync(file, args, { windowsHide: true, stdio: 'ignore' })
+  } catch {
+    /* nothing to stop */
+  }
 }
+const stopOllama = () => ['ollama app.exe', 'ollama.exe'].forEach((n) => quiet('taskkill', ['/IM', n, '/F']))
+const up = async () => fetch(`${API}/api/version`).then((r) => r.ok, () => false)
+const roots = []
+
+/* One round: started as a login starts it, opened by a second launch, then gone. */
+async function round(what) {
+  await stamp(`${what}: started as at login (--hidden)`)
+  const wumpy = launch(['--hidden'])
+  roots.push(String(wumpy.pid))
+  await wait(ROUND_MS / 2)
+  await stamp(`${what}: opened (a second launch)`)
+  launch([])
+  await wait(ROUND_MS / 2)
+  await stamp(`${what}: quit`)
+  /* Wumpy alone: an Ollama it started keeps running, as it does when Wumpy quits. */
+  quiet('taskkill', ['/PID', String(wumpy.pid), '/F'])
+  await wait(3000)
+}
+
+if (MODEL) {
+  /* Installed by the workflow; the model fetched here, from Ollama's app as the Start menu starts it. */
+  if (!(await up())) spawn(join(ollamaDir, 'ollama app.exe'), [], { detached: true, stdio: 'ignore' }).unref()
+  for (let i = 0; i < 60 && !(await up()); i++) await wait(1000)
+  const pulled = await fetch(`${API}/api/pull`, { method: 'POST', body: JSON.stringify({ model: MODEL, stream: false }) }).then((r) => r.text(), (e) => String(e))
+  console.log(`Ollama ${(await up()) ? 'up' : 'NOT up'}; pull ${MODEL}: ${pulled.slice(0, 200)}`)
+  writeFileSync(join(userData, 'settings.json'), JSON.stringify({ model: MODEL }))
+  stopOllama()
+  await wait(2000)
+  await round('Ollama not running yet, as after a reboot')
+  /* The model unloaded, so opening Wumpy again loads it again. */
+  await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model: MODEL, keep_alive: 0 }) }).catch(() => undefined)
+  await wait(3000)
+  await round('Ollama running, as after a restart of Wumpy')
+} else {
+  await round('Wumpy')
+}
+writeFileSync(join(dir, 'stop'), '')
 await new Promise((r) => watching.on('exit', r))
 
 /* ------------------------------------------------------------- the report */
@@ -137,30 +173,31 @@ for (const [, kind, pid, ppid, exeName, cmd] of all) {
   name.set(pid, exeName)
   command.set(pid, cmd ?? '')
 }
-const root = String(first.pid)
 const fromWumpy = (pid) => {
-  for (let p = pid, n = 0; p && n < 30; p = parent.get(p), n++) if (p === root) return true
+  for (let p = pid, n = 0; p && n < 30; p = parent.get(p), n++) if (roots.includes(p)) return true
   return false
 }
 
-console.log(`\nEverything Wumpy started (pid ${root}), and every window and change of focus:`)
+console.log(`\nEverything Wumpy (${roots.join(', ')}) and Ollama started, and every window and change of focus:`)
 let consoles = 0
 let electron = 0
 for (const [time, kind, a, b, c, d] of all) {
   if (kind === 'MARK') console.log(`\n${time}  --- ${a} ---`)
-  if (kind === 'START' && fromWumpy(a) && a !== root && c?.toLowerCase() === exe.toLowerCase()) electron++
-  else if (kind === 'START' && fromWumpy(a) && a !== root)
+  const shown = fromWumpy(a) || /ollama/i.test(c ?? '') || /ollama/i.test(name.get(b) ?? '')
+  if (kind === 'START' && fromWumpy(a) && !roots.includes(a) && c?.toLowerCase() === exe.toLowerCase()) electron++
+  else if (kind === 'START' && shown && !roots.includes(a))
     console.log(`${time}  started  ${c} (pid ${a}, from ${name.get(b) ?? b})  ${(d ?? '').slice(0, 220)}`)
   if (kind === 'WINDOW' || kind === 'FRONT') {
     const [, pid, cls, title] = [a, b, c, d]
-    const mine = fromWumpy(pid) || pid === root
+    const mine = fromWumpy(pid) || roots.includes(pid)
     const console_ = /ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|PseudoConsoleWindow/.test(cls ?? '')
-    if (kind === 'WINDOW' && console_ && mine) consoles++
+    /* Any new one: Ollama's, started by Wumpy or not, is what would flash. */
+    if (kind === 'WINDOW' && console_) consoles++
     console.log(
       `${time}  ${kind === 'WINDOW' ? 'window ' : 'focus  '}  ${cls} "${title ?? ''}" of ${name.get(pid) ?? 'pid ' + pid}${mine ? ' (Wumpy)' : ''}${console_ ? '  <-- A CONSOLE' : ''}`
     )
   }
 }
 console.log(`\n(and ${electron} of Electron's own processes)`)
-console.log(consoles ? `\n${consoles} console window(s) from Wumpy.` : '\nNo console window from Wumpy.')
+console.log(consoles ? `\n${consoles} console window(s) appeared.` : '\nNo console window appeared.')
 process.exit(consoles ? 1 : 0)

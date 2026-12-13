@@ -102,3 +102,16 @@ jobs:
       - name: No console windows, live on Windows
         continue-on-error: true
         run: node scripts/check-windows-live.mjs
+      # Again with Ollama installed and Wumpy on a model of it: from Ollama
+      # not running (after a reboot), then with it running (a restart).
+      - name: Ollama, for the next check
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          curl.exe -sSL -o "$env:RUNNER_TEMP\OllamaSetup.exe" https://ollama.com/download/OllamaSetup.exe
+          Start-Process -Wait "$env:RUNNER_TEMP\OllamaSetup.exe" -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES'
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\Ollama" | Select-Object -First 8 Name
+      - name: No console windows with Ollama, live on Windows
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: node scripts/check-windows-live.mjs --ollama=smollm2:135m
