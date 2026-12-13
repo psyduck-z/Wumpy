@@ -30,7 +30,7 @@ const A = await load('src/shared/assistant.ts', 'ollama-assistant')
 /* ------------------------------------------------------ finding it to start */
 const has = (...paths) => (p) => paths.includes(p.replace(/\\/g, '/'))
 const win = { LOCALAPPDATA: 'C:/Users/me/AppData/Local', PATH: '' }
-check('Windows: the Ollama app, as the Start menu opens it', O.findOllama('win32', win, has('C:/Users/me/AppData/Local/Programs/Ollama/ollama app.exe')).args, [])
+check('Windows: the Ollama app, hidden, as login starts it (no window, no focus)', O.findOllama('win32', win, has('C:/Users/me/AppData/Local/Programs/Ollama/ollama app.exe')).args, ['hidden'])
 check('Windows without the app: ollama serve', O.findOllama('win32', win, has('C:/Users/me/AppData/Local/Programs/Ollama/ollama.exe')).args, ['serve'])
 check('macOS: the app, in the background', O.findOllama('darwin', {}, has('/Applications/Ollama.app')), { kind: 'start', command: 'open', args: ['-g', '-a', 'Ollama'] })
 check('Linux on PATH: ollama serve', O.findOllama('linux', { PATH: '/opt/x/bin' }, has('/opt/x/bin/ollama')), { kind: 'start', command: '/opt/x/bin/ollama', args: ['serve'] })
@@ -181,6 +181,7 @@ check('every local request is logged going out, refused, failed, first word and 
 
 check('the size Ollama has the model loaded at is asked first (/api/ps), and used when it fits', /const loaded = await loadedNow\(\)[\s\S]{0,300}const now = loaded\.find\(\(m\) => m\.name === req\.model\)\?\.context \?\? 0\s+const numCtx = contextFor\(req, now,/.test(chatSrc), true)
 check('other models Wumpy loaded are unloaded first; ones they loaded themselves stay', /async function unloadOthers[\s\S]{0,200}if \(m\.name === model \|\| !ours\.has\(m\.name\)\) continue[\s\S]{0,200}keep_alive: 0/.test(chatSrc) && /await unloadOthers\(req\.model, loaded\)/.test(chatSrc), true)
+check('a slow first look is asked again, patiently, before Ollama is started again', /async function wakeLocal[\s\S]{0,400}if \(await ollamaAnswers\(\)\)[\s\S]{0,200}const tried = startOllama/.test(main), true)
 
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')
 process.exit(failed ? 1 : 0)

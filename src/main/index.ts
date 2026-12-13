@@ -174,7 +174,7 @@ import { PAGE_ROUNDS, excerpts, pageErrorText } from '@shared/pagecheck'
 import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
-import { findOllama, startOllama } from './ollama'
+import { findOllama, ollamaAnswers, startOllama } from './ollama'
 import { chatFetch, isLoaded, ollamaPs } from './ollamachat'
 import { applyOllamaEnv } from './ollamagpu'
 import { gpuShare, gpuWords, ollamaEnv } from '@shared/ollamagpu'
@@ -924,6 +924,14 @@ async function wakeLocal(): Promise<void> {
   if (localUp.has('ollama')) {
     localWhy = ''
     return
+  }
+  /* Not answering in a second and a half is not "not running": asked once more, patiently, before starting another. */
+  if (await ollamaAnswers()) {
+    await checkLocal()
+    if (localUp.has('ollama')) {
+      localWhy = ''
+      return
+    }
   }
   const tried = startOllama((line) => console.log(line))
   localWhy = tried.why

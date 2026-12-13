@@ -37,9 +37,12 @@ export function findOllama(
     const roots = [env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'Ollama'), env.ProgramFiles && join(env.ProgramFiles, 'Ollama')]
     for (const root of roots) {
       if (!root) continue
-      /* The app, as the Start menu opens it: tray icon and server. */
+      /* The app: tray icon and server. Hidden, as Windows starts it at login:
+         without it the app opens its window, or brings the one already open
+         to the front and takes the keyboard - "some sort of terminal just
+         flashes ... it steals my keyboard", at every start of Wumpy. */
       const app = join(root, 'ollama app.exe')
-      if (exists(app)) return { kind: 'start', command: app, args: [] }
+      if (exists(app)) return { kind: 'start', command: app, args: ['hidden'] }
       const cli = join(root, 'ollama.exe')
       if (exists(cli)) return { kind: 'start', command: cli, args: ['serve'] }
     }
@@ -87,6 +90,18 @@ export function ollamaStartEnv(): Record<string, string | undefined> {
     read('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'),
     read('HKCU\\Environment'),
     MANAGED_ENV
+  )
+}
+
+/**
+ * Whether Ollama answers, given time: the half-minute look gives it a second
+ * and a half, which a Wumpy still starting up can spend before it reads the
+ * answer, and Ollama was started again while it was running.
+ */
+export async function ollamaAnswers(ms = 5000): Promise<boolean> {
+  return fetch('http://127.0.0.1:11434/api/version', { signal: AbortSignal.timeout(ms) }).then(
+    (r) => r.ok,
+    () => false
   )
 }
 

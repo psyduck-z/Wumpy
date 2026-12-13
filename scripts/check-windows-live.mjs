@@ -181,8 +181,15 @@ const fromWumpy = (pid) => {
 console.log(`\nEverything Wumpy (${roots.join(', ')}) and Ollama started, and every window and change of focus:`)
 let consoles = 0
 let electron = 0
+const wrong = []
+let during = ''
 for (const [time, kind, a, b, c, d] of all) {
-  if (kind === 'MARK') console.log(`\n${time}  --- ${a} ---`)
+  if (kind === 'MARK') console.log(`\n${time}  --- ${(during = a)} ---`)
+  /* Ollama's app, started hidden or not at all: its window opening, or coming to the front, is what took the keyboard. */
+  if (during && (kind === 'WINDOW' || kind === 'FRONT') && /^ollama/i.test(name.get(b) ?? '') && !/quit$/.test(during))
+    wrong.push(`${time} Ollama's window ${kind === 'WINDOW' ? 'opened' : 'took the keyboard'} (${during})`)
+  if (kind === 'START' && /^ollama app/i.test(c ?? '') && fromWumpy(a) && /Ollama running/.test(during))
+    wrong.push(`${time} Wumpy started Ollama while it was running`)
   const shown = fromWumpy(a) || /ollama/i.test(c ?? '') || /ollama/i.test(name.get(b) ?? '')
   if (kind === 'START' && fromWumpy(a) && !roots.includes(a) && c?.toLowerCase() === exe.toLowerCase()) electron++
   else if (kind === 'START' && shown && !roots.includes(a))
@@ -200,4 +207,5 @@ for (const [time, kind, a, b, c, d] of all) {
 }
 console.log(`\n(and ${electron} of Electron's own processes)`)
 console.log(consoles ? `\n${consoles} console window(s) appeared.` : '\nNo console window appeared.')
-process.exit(consoles ? 1 : 0)
+for (const w of wrong) console.log(`WRONG: ${w}`)
+process.exit(consoles || wrong.length ? 1 : 0)
