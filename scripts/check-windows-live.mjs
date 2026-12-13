@@ -154,7 +154,9 @@ if (MODEL) {
   /* The model unloaded, so opening Wumpy again loads it again. */
   await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model: MODEL, keep_alive: 0 }) }).catch(() => undefined)
   await wait(3000)
+  console.log(`Ollama answering before the restart round: ${await up()}`)
   await round('Ollama running, as after a restart of Wumpy')
+  console.log(`Ollama answering after it: ${await up()}`)
 } else {
   await round('Wumpy')
 }
@@ -207,5 +209,10 @@ for (const [time, kind, a, b, c, d] of all) {
 }
 console.log(`\n(and ${electron} of Electron's own processes)`)
 console.log(consoles ? `\n${consoles} console window(s) appeared.` : '\nNo console window appeared.')
+const wumpyLog = join(userData, 'wumpy.log')
+if (existsSync(wumpyLog)) {
+  console.log('\nWhat Wumpy wrote about Ollama:')
+  for (const l of readFileSync(wumpyLog, 'utf8').split(/\r?\n/)) if (/ollama|graphics|warm|answering/i.test(l)) console.log('  ' + l.slice(0, 240))
+}
 for (const w of wrong) console.log(`WRONG: ${w}`)
 process.exit(consoles || wrong.length ? 1 : 0)
