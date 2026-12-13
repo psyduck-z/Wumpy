@@ -176,7 +176,7 @@ import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { findOllama, startOllama } from './ollama'
 import { chatFetch, isLoaded, ollamaPs } from './ollamachat'
-import { applyOllamaEnv } from './ollamagpu'
+import { applyOllamaEnv, restartOllama } from './ollamagpu'
 import { gpuShare, gpuWords, ollamaEnv } from '@shared/ollamagpu'
 import { mayBeInvented } from '@shared/heard'
 import { speakable } from '@shared/spoken'
@@ -869,6 +869,8 @@ async function useGraphics(): Promise<void> {
   const review = settings.get('reflect') === true
   const changed = await applyOllamaEnv(ollamaEnv(gpu, review), localUp.has('ollama'), (line) => console.log(line))
   if (changed.length === 0) return
+  /* Down until it answers again: waited for below, not loaded into a server still starting (a failed load is not tried again for ten minutes). */
+  localUp.delete('ollama')
   warmedFor = ''
   graphicsSaid = ''
   const why: string[] = []
@@ -885,10 +887,37 @@ async function useGraphics(): Promise<void> {
 
 /** Where the model landed once loaded - graphics, processor or both - said in the chat when it changes. Windows only, where the trial is. */
 let graphicsSaid = ''
+/*
+ * Graphics on, the model on the processor all the same: "it didn't restart
+ * the Ollama, and usually I want the Ollama to actually run on my GPU". An
+ * Ollama started some other way - by hand, by its own updater - without the
+ * settings runs on the processor, and Wumpy, finding the settings already
+ * right, never restarted it; only turning the switch off and on again did.
+ * Now that is done here, once while Wumpy runs (a computer whose graphics
+ * Ollama cannot use would otherwise restart it forever), and never under an
+ * answer being written.
+ */
+let graphicsRetried = false
 async function sayGraphics(model: string): Promise<void> {
   if (process.platform !== 'win32') return
   const share = gpuShare(await ollamaPs(), model)
   if (share === null) return
+  if (share === 0 && settings.get('localGpu') !== false && !graphicsRetried && !busyNow(false)) {
+    graphicsRetried = true
+    console.log(`[wumpy] ${model} loaded on the processor with graphics on: restarting Ollama so it reads the graphics settings`)
+    panel?.send(IPC.syncNote, `**${model}** loaded on the processor, not the graphics: restarting Ollama so it uses them. The model is loading again.`)
+    if (await restartOllama((line) => console.log(line))) {
+      localUp.delete('ollama')
+      warmedFor = ''
+      graphicsSaid = ''
+      for (let i = 0; i < 30 && !localUp.has('ollama'); i++) {
+        await new Promise((r) => setTimeout(r, 1000))
+        await checkLocal()
+      }
+      if (providerFor(activeModel()) === 'ollama') void warmLocal()
+      return
+    }
+  }
   const line = gpuWords(model, share, settings.get('localGpu') !== false)
   if (line === graphicsSaid) return
   graphicsSaid = line

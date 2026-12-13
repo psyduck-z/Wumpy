@@ -53,8 +53,18 @@ export async function applyOllamaEnv(wanted: Record<string, string | null>, runn
   log(`[wumpy] Ollama settings: ${set.ok ? 'set' : 'could not set'} ${Object.entries(changes).map(([n, v]) => `${n}=${v ?? '(none)'}`).join(', ')} for this user`)
   if (!set.ok || !running) return []
 
+  return (await restartOllama(log)) ? Object.keys(changes) : []
+}
+
+/**
+ * Stops Ollama's server and tray app and starts the server again with
+ * Wumpy's environment, so it reads the settings above. True when it was
+ * started again.
+ */
+export async function restartOllama(log: (line: string) => void): Promise<boolean> {
+  if (process.platform !== 'win32') return false
   const found = findOllama('win32', process.env, existsSync)
-  if (found.kind !== 'start') return []
+  if (found.kind !== 'start') return false
   await run('powershell.exe', [
     '-NoProfile',
     '-NonInteractive',
@@ -67,9 +77,9 @@ export async function applyOllamaEnv(wanted: Record<string, string | null>, runn
     child.on('error', (err) => log(`[wumpy] could not start Ollama again: ${err.message}`))
     child.unref()
     log(`[wumpy] restarted Ollama so it reads them (${found.command})`)
-    return Object.keys(changes)
+    return true
   } catch (err) {
     log(`[wumpy] could not start Ollama again: ${err instanceof Error ? err.message : String(err)}`)
-    return []
+    return false
   }
 }
