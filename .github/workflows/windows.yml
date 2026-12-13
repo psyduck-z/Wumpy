@@ -95,3 +95,10 @@ jobs:
       - name: A conversation, live on Windows
         continue-on-error: true
         run: node scripts/check-conversation-live.mjs --show
+      # "Some sort of terminal just flashes ... it steals my keyboard": Wumpy
+      # started as a login starts it, then opened, with every program it
+      # starts and every window that appears written down. A console window
+      # from Wumpy fails it (scripts/check-windows-live.mjs).
+      - name: No console windows, live on Windows
+        continue-on-error: true
+        run: node scripts/check-windows-live.mjs
