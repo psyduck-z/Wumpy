@@ -11,8 +11,8 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { envChanges } from '@shared/ollamagpu'
-import { findOllama } from './ollama'
+import { envChanges, parseRegEnv } from '@shared/ollamagpu'
+import { findOllama, ollamaStartEnv } from './ollama'
 
 function run(file: string, args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -20,11 +20,14 @@ function run(file: string, args: string[]): Promise<{ ok: boolean; out: string }
   })
 }
 
-async function readUserEnv(name: string): Promise<string | null> {
-  const r = await run('reg', ['query', 'HKCU\\Environment', '/v', name])
-  if (!r.ok) return null
-  const m = new RegExp(`^\\s*${name}\\s+REG_\\w+\\s+(.*)$`, 'm').exec(r.out)
-  return m ? m[1].trim() : null
+/*
+ * The user's settings, in one `reg query` for all of them: it was one per
+ * name, three helper programs at every start - "some sort of terminal just
+ * flashes up". Hidden, and now one.
+ */
+async function readUserEnv(): Promise<Record<string, string>> {
+  const r = await run('reg', ['query', 'HKCU\\Environment'])
+  return r.ok ? parseRegEnv(r.out) : {}
 }
 
 /**
@@ -41,7 +44,8 @@ export async function applyOllamaEnv(wanted: Record<string, string | null>, runn
     else delete process.env[name]
   }
   const now: Record<string, string | null> = {}
-  for (const name of Object.keys(wanted)) now[name] = await readUserEnv(name)
+  const user = await readUserEnv()
+  for (const name of Object.keys(wanted)) now[name] = Object.entries(user).find(([n]) => n.toUpperCase() === name)?.[1] ?? null
   const changes = envChanges(wanted, now)
   if (Object.keys(changes).length === 0) return []
 
@@ -73,7 +77,7 @@ export async function restartOllama(log: (line: string) => void): Promise<boolea
   ])
   await new Promise((r) => setTimeout(r, 1500))
   try {
-    const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env: process.env })
+    const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env: ollamaStartEnv() })
     child.on('error', (err) => log(`[wumpy] could not start Ollama again: ${err.message}`))
     child.unref()
     log(`[wumpy] restarted Ollama so it reads them (${found.command})`)

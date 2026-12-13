@@ -63,3 +63,43 @@ export function gpuWords(model: string, share: number, asked: boolean): string {
     ? `**${model}** is running on the processor only: Ollama did not use the graphics. Settings → "Use graphics for local models" off puts it back as it was.`
     : `**${model}** is running on the processor.`
 }
+
+/**
+ * The environment to start Ollama with, on Windows: "I set it to 32768" and
+ * Ollama still loaded models at 256k. Wumpy started (and restarted) Ollama
+ * with its own environment, a copy taken when Wumpy itself started - so an
+ * OLLAMA_ setting the user added since, like OLLAMA_CONTEXT_LENGTH, never
+ * reached it. Their OLLAMA_ settings are read from Windows again (`machine`
+ * and `user`, the user's winning, as Windows does) each time; the ones Wumpy
+ * manages itself (`managed`) are kept as Wumpy has them.
+ */
+export function freshOllamaEnv(
+  env: Record<string, string | undefined>,
+  machine: Record<string, string>,
+  user: Record<string, string>,
+  managed: readonly string[]
+): Record<string, string | undefined> {
+  const mine = new Set(managed.map((n) => n.toUpperCase()))
+  const out: Record<string, string | undefined> = {}
+  for (const [name, value] of Object.entries(env)) if (!/^OLLAMA_/i.test(name) || mine.has(name.toUpperCase())) out[name] = value
+  for (const scope of [machine, user])
+    for (const [name, value] of Object.entries(scope)) {
+      if (!/^OLLAMA_/i.test(name) || mine.has(name.toUpperCase())) continue
+      for (const k of Object.keys(out)) if (k.toUpperCase() === name.toUpperCase()) delete out[k]
+      out[name] = value
+    }
+  return out
+}
+
+/** `reg query` of an environment key: name → value, for plain and expandable strings. */
+export function parseRegEnv(out: string): Record<string, string> {
+  const vars: Record<string, string> = {}
+  for (const line of out.split(/\r?\n/)) {
+    const m = /^\s+(\S+)\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/.exec(line)
+    if (m) vars[m[1]] = m[2]
+  }
+  return vars
+}
+
+/** Every setting Wumpy manages for Ollama, by name. */
+export const MANAGED_ENV: readonly string[] = [...Object.keys(GPU_ENV), ...Object.keys(PARALLEL_ENV)]

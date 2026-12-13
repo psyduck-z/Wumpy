@@ -95,6 +95,21 @@ check('how much is on the graphics, from /api/ps (a bare name is :latest)', [G.g
 check('said as ollama ps says it', G.gpuWords('qwen4', 75, true), '**qwen4** is running 75% on the graphics, 25% on the processor.')
 check('and when the graphics were not used, how to go back', /processor only[\s\S]*off puts it back/.test(G.gpuWords('qwen4', 0, true)), true)
 const gpuMain = readFileSync('src/main/ollamagpu.ts', 'utf8')
+{
+  /* "I set it to 32768": a setting added after Wumpy started reaches the Ollama it starts. */
+  const reg = '\r\nHKEY_CURRENT_USER\\Environment\r\n    OLLAMA_CONTEXT_LENGTH    REG_SZ    32768\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\bin\r\n    OLLAMA_VULKAN    REG_SZ    1\r\n'
+  check('reg query read: name and value, plain or expandable', G.parseRegEnv(reg), { OLLAMA_CONTEXT_LENGTH: '32768', Path: '%USERPROFILE%\\bin', OLLAMA_VULKAN: '1' })
+  const was = { PATH: 'C:\\x', OLLAMA_HOST: '0.0.0.0', OLLAMA_VULKAN: '1', OLLAMA_NUM_PARALLEL: '2' }
+  const got = G.freshOllamaEnv(was, { OLLAMA_MODELS: 'D:\\m' }, G.parseRegEnv(reg), G.MANAGED_ENV)
+  check('a setting added since Wumpy started is passed on', got.OLLAMA_CONTEXT_LENGTH, '32768')
+  check('and one from the whole computer', got.OLLAMA_MODELS, 'D:\\m')
+  check('one the user has since removed is not', 'OLLAMA_HOST' in got, false)
+  check("Wumpy's own (graphics, two at once) stay as Wumpy has them", [got.OLLAMA_VULKAN, got.OLLAMA_NUM_PARALLEL], ['1', '2'])
+  check('everything else as it was', got.PATH, 'C:\\x')
+  check("the user's wins over the computer's, whatever the case", G.freshOllamaEnv({}, { ollama_context_length: '8192' }, { OLLAMA_CONTEXT_LENGTH: '32768' }, []), { OLLAMA_CONTEXT_LENGTH: '32768' })
+  const startMain = readFileSync('src/main/ollama.ts', 'utf8')
+  check('both ways Wumpy starts Ollama use it', /env: ollamaStartEnv\(\)/.test(startMain) && /env: ollamaStartEnv\(\)/.test(readFileSync('src/main/ollamagpu.ts', 'utf8')), true)
+}
 check('only the server and tray app restarted, not an ollama run in a terminal', /'ollama app\.exe'/.test(gpuMain) && /\(serve\|runner\)/.test(gpuMain), true)
 check('restarted only when something changed', /if \(Object\.keys\(changes\)\.length === 0\) return \[\]/.test(gpuMain), true)
 check('applied at start, and when the switch is flipped', /moveOffMissingLocal\(\)\n  void useGraphics\(\)/.test(main) && /if \(graphics\) void useGraphics\(\)/.test(main), true)

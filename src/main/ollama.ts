@@ -16,9 +16,10 @@
  *
  * findOllama is pure, for scripts/check-ollama.mjs.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
+import { MANAGED_ENV, freshOllamaEnv, parseRegEnv } from '@shared/ollamagpu'
 
 export type OllamaStart =
   | { kind: 'start'; command: string; args: string[] }
@@ -67,6 +68,28 @@ let lastTried = 0
  * Starts Ollama if it is installed and has not been tried in the last two
  * minutes. Returns what it did, as a sentence for "why is it not ready".
  */
+/**
+ * What Ollama is started with: on Windows, the user's OLLAMA_ settings as
+ * Windows has them now, not as they were when Wumpy started (see
+ * freshOllamaEnv). Anything that cannot be read leaves Wumpy's own.
+ */
+export function ollamaStartEnv(): Record<string, string | undefined> {
+  if (process.platform !== 'win32') return process.env
+  const read = (key: string): Record<string, string> => {
+    try {
+      return parseRegEnv(execFileSync('reg', ['query', key], { windowsHide: true, timeout: 5_000, encoding: 'utf8' }))
+    } catch {
+      return {}
+    }
+  }
+  return freshOllamaEnv(
+    process.env,
+    read('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'),
+    read('HKCU\\Environment'),
+    MANAGED_ENV
+  )
+}
+
 export function startOllama(log: (line: string) => void): { started: boolean; why: string } {
   const found = findOllama(process.platform, process.env, existsSync)
   if (found.kind === 'missing') {
@@ -83,7 +106,7 @@ export function startOllama(log: (line: string) => void): { started: boolean; wh
   }
   lastTried = Date.now()
   try {
-    const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true })
+    const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env: ollamaStartEnv() })
     child.on('error', (err) => log(`[wumpy] could not start Ollama: ${err.message}`))
     child.unref()
     log(`[wumpy] Ollama was installed but not running; started ${found.command}${found.args.length ? ' ' + found.args.join(' ') : ''}`)
