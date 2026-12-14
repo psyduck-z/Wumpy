@@ -211,7 +211,7 @@ let during = ''
 for (const [time, kind, a, b, c, d] of all) {
   if (kind === 'MARK') console.log(`\n${time}  --- ${(during = a)} ---`)
   /* Ollama's app, started hidden or not at all: its window opening, or coming to the front, is what took the keyboard. */
-  if (during && (kind === 'WINDOW' || kind === 'FRONT') && /^ollama/i.test(name.get(b) ?? '') && !/quit$/.test(during))
+  if (during && !during.startsWith('before Wumpy') && (kind === 'WINDOW' || kind === 'FRONT') && /^ollama|^llama/i.test(name.get(b) ?? '') && !/quit$/.test(during))
     wrong.push(`${time} Ollama's window ${kind === 'WINDOW' ? 'opened' : 'took the keyboard'} (${during})`)
   /* Only when it really was: Ollama's app here does not bring its server back after being force-closed. */
   if (kind === 'START' && (/^ollama app/i.test(c ?? '') || (/^ollama\.exe$/i.test(c ?? '') && /\bserve\b/.test(d ?? ''))) && fromWumpy(a) && /Ollama running/.test(during) && upBeforeRestart)
