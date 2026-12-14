@@ -723,6 +723,17 @@ export interface WumpySettings {
    */
   localGpu: boolean
   /**
+   * Whether Wumpy uses Ollama at all: "Add a switch where I can disable [the
+   * Ol]lama connection" - "sometimes I feel like it's really hard to
+   * maneuver Ollama because I feel like somebody's using it". Off, Wumpy
+   * leaves it alone: no looks every half minute, no warm-up, no starting or
+   * restarting it, its models out of the list, and the one Wumpy had loaded
+   * let go. Hermes and the rest have it to themselves.
+   */
+  ollamaEnabled: boolean
+  /** The Ollama model Wumpy was on when Ollama was turned off, back when it is turned on again. */
+  ollamaReturnTo: string
+  /**
    * Whether the one-time move off Google has already happened.
    *
    * Google left the picker, but `providerFor` still routes `gemini-*` so a

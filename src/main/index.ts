@@ -175,7 +175,7 @@ import { readWriteRequest } from '@shared/writefile'
 import { QUIET_FOR_MS, gapFor, limitLine } from '@shared/limits'
 import { SETTLE_MS, makeBusy, workingWith } from '@shared/busy'
 import { findOllama, ollamaAnswers, startOllama } from './ollama'
-import { chatFetch, isLoaded, ollamaPs } from './ollamachat'
+import { chatFetch, isLoaded, ollamaPs, unloadOurs } from './ollamachat'
 import { applyOllamaEnv } from './ollamagpu'
 import { gpuShare, gpuWords, ollamaEnv } from '@shared/ollamagpu'
 import { mayBeInvented } from '@shared/heard'
@@ -599,6 +599,38 @@ function activeModel(): string {
  * and fail every message here. Local choices no longer sync; this puts right
  * one that already came.
  */
+/**
+ * Settings → "Use Ollama" turned off or on. Off: the model Wumpy loaded is
+ * let go (Ollama would otherwise hold it for half an hour), Ollama's models
+ * leave the list, and an Ollama model in use is swapped for the default -
+ * and put back when Ollama is turned on again, unless another was picked
+ * meanwhile.
+ */
+async function switchOllama(on: boolean): Promise<void> {
+  if (!on) {
+    const warmed = warmedFor
+    warmedFor = ''
+    const chosen = settings.get('model')
+    if (chosen && providerFor(chosen) === 'ollama') settings.patch({ model: DEFAULT_MODEL, ollamaReturnTo: chosen })
+    localWhy = OLLAMA_OFF_WHY
+    const let_go = localUp.has('ollama') ? await unloadOurs([warmed]) : []
+    console.log(`[wumpy] Ollama turned off${let_go.length ? `: let ${let_go.join(', ')} go` : ''}${chosen && providerFor(chosen) === 'ollama' ? `, on ${DEFAULT_MODEL} for now` : ''}`)
+    await checkLocal()
+    return
+  }
+  localWhy = ''
+  console.log('[wumpy] Ollama turned on')
+  await checkLocal()
+  const back = settings.get('ollamaReturnTo')
+  if (back && settings.get('model') === DEFAULT_MODEL) settings.patch({ model: back, ollamaReturnTo: '' })
+  else if (back) settings.patch({ ollamaReturnTo: '' })
+  if (providerFor(activeModel()) === 'ollama') {
+    if (!localUp.has('ollama')) await wakeLocal()
+    void warmLocal()
+  }
+  void useGraphics()
+}
+
 function moveOffMissingLocal(): void {
   const chosen = settings.get('model')
   if (!chosen || providerFor(chosen) !== 'ollama') return
@@ -747,6 +779,9 @@ function backgroundModel(): string | null {
  * rather than trusting a stale "no" (CloudClient.freshLocal).
  */
 const localUp = new Set<ProviderId>()
+/** Settings → "Use Ollama" (WumpySettings.ollamaEnabled): off, Wumpy leaves Ollama alone. */
+const ollamaOn = (): boolean => settings.get('ollamaEnabled') !== false
+const OLLAMA_OFF_WHY = 'Ollama is turned off in Wumpy: Settings → "Use Ollama" turns it back on. Or pick another model with /model.'
 /**
  * What those daemons have: the same /models answer, read instead of only
  * checked, so /model can list what is installed and not only the one Gemma
@@ -762,7 +797,8 @@ function checkLocal(): Promise<void> {
     const found: string[] = []
     for (const id of PROVIDER_IDS) {
       if (!PROVIDERS[id].keyless) continue
-      const up = await fetch(`${PROVIDERS[id].base}/models`, { signal: AbortSignal.timeout(1500) })
+      /* Turned off in Settings: not even asked. */
+      const up = id === 'ollama' && !ollamaOn() ? false : await fetch(`${PROVIDERS[id].base}/models`, { signal: AbortSignal.timeout(1500) })
         .then(async (r) => {
           if (!r.ok) return false
           found.push(...readLocalModels(await r.json().catch(() => null), id))
@@ -810,6 +846,7 @@ let warming: { model: string; done: Promise<void> } | null = null
 const warmFailed = new Map<string, number>()
 const WARM_AGAIN_MS = 10 * 60_000
 function warmLocal(check = false): Promise<void> {
+  if (!ollamaOn()) return Promise.resolve()
   const model = activeModel()
   /* Read in once already - but is it still loaded? Ollama lets a model go
      after half an hour unused, or when another takes its place, and the
@@ -864,7 +901,7 @@ function warmLocal(check = false): Promise<void> {
  * it landed.
  */
 async function useGraphics(): Promise<void> {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32' || !ollamaOn()) return
   const gpu = settings.get('localGpu') !== false
   const review = settings.get('reflect') === true
   const changed = await applyOllamaEnv(ollamaEnv(gpu, review), localUp.has('ollama'), (line) => console.log(line))
@@ -888,7 +925,7 @@ async function useGraphics(): Promise<void> {
 /** Where the model landed once loaded - graphics, processor or both - said in the chat when it changes. Windows only, where the trial is. */
 let graphicsSaid = ''
 async function sayGraphics(model: string): Promise<void> {
-  if (process.platform !== 'win32') return
+  if (process.platform !== 'win32' || !ollamaOn()) return
   const share = gpuShare(await ollamaPs(), model)
   if (share === null) return
   const line = gpuWords(model, share, settings.get('localGpu') !== false)
@@ -920,6 +957,10 @@ let localWhy = ''
  * Ollama is not running, even when it's installed".
  */
 async function wakeLocal(): Promise<void> {
+  if (!ollamaOn()) {
+    localWhy = OLLAMA_OFF_WHY
+    return
+  }
   await checkLocal()
   if (localUp.has('ollama')) {
     localWhy = ''
@@ -1493,8 +1534,10 @@ function registerIpc(): void {
        when picked a second time after Ollama let it go. */
     const switched = next.model !== known.model
     const graphics = (next.localGpu !== false) !== (known.localGpu !== false) || (next.reflect === true) !== (known.reflect === true)
+    const ollamaSwitched = (next.ollamaEnabled !== false) !== (known.ollamaEnabled !== false)
     known = next
-    if (switched && providerFor(next.model) === 'ollama') void warmLocal(true)
+    if (ollamaSwitched) void switchOllama(next.ollamaEnabled !== false)
+    else if (switched && providerFor(next.model) === 'ollama') void warmLocal(true)
     if (graphics) void useGraphics()
   })
 

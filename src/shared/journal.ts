@@ -851,6 +851,7 @@ const WATCHED: ReadonlyArray<{
     what: 'instructions',
     show: (s) => (s.leanPrompt ? 'short form' : 'full')
   },
+  { key: 'ollamaEnabled', what: 'Ollama', show: (s) => onOff(s.ollamaEnabled !== false) },
   { key: 'autoRank', what: 're-ranking', show: (s) => onOff(s.autoRank) },
   { key: 'rankEveryMin', what: 're-ranking how often', show: (s) => `every ${everyWords(everyMsOf(s.rankEveryMin))}` },
   { key: 'shellEnabled', what: 'running commands', show: (s) => onOff(s.shellEnabled) },

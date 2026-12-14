@@ -539,10 +539,16 @@ export function SettingsTab({
         <Row what="Short instructions" sub={ON_LINUX ? 'Windows only — on Linux each turn already gets only the rules it needs' : 'about 2,500 fewer tokens a turn'} cmd="/lean">
           <Toggle on={settings.leanPrompt} label="Short instructions" onChange={toggle('leanPrompt')} />
         </Row>
+        <Row
+          what="Use Ollama"
+          sub="off: Wumpy leaves Ollama alone - it does not check on it, load or keep a model in it, or start or restart it, so other apps have it to themselves. Its models leave the list until it is on again"
+        >
+          <Toggle on={settings.ollamaEnabled ?? true} label="Use Ollama" onChange={toggle('ollamaEnabled')} />
+        </Row>
         <Row what="Quick replies on local models" sub="a model on this computer reads a few hundred words before answering, not thousands: replies in seconds. Commands and search still work; screen, apps and files need this off">
           <Toggle on={settings.localQuick ?? true} label="Quick replies on local models" onChange={toggle('localQuick')} />
         </Row>
-        {!ON_LINUX && (
+        {!ON_LINUX && settings.ollamaEnabled !== false && (
           <Row what="Use graphics for local models" sub="Ollama uses this computer's built-in graphics as well as the processor (writing went from 9 to 9.6-12 words a second on an E14). Turning it off or on restarts Ollama">
             <Toggle on={settings.localGpu ?? true} label="Use graphics for local models" onChange={toggle('localGpu')} />
           </Row>

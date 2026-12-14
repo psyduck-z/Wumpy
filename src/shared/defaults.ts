@@ -92,6 +92,9 @@ export const DEFAULT_SETTINGS: WumpySettings = {
   localQuick: true,
   // See WumpySettings.localGpu. On: measured faster on an E14 Gen 6.
   localGpu: true,
+  // See WumpySettings.ollamaEnabled.
+  ollamaEnabled: true,
+  ollamaReturnTo: '',
 
   /* False so an existing settings file is migrated once; a fresh install
      starts on DEFAULT_MODEL anyway and the migration finds nothing to do. */

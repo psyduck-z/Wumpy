@@ -188,6 +188,14 @@ check('every local request is logged going out, refused, failed, first word and 
 
 check('the size Ollama has the model loaded at is asked first (/api/ps), and used when it fits', /const loaded = await loadedNow\(\)[\s\S]{0,300}const now = loaded\.find\(\(m\) => m\.name === req\.model\)\?\.context \?\? 0\s+const numCtx = contextFor\(req, now,/.test(chatSrc), true)
 check('other models Wumpy loaded are unloaded first; ones they loaded themselves stay', /async function unloadOthers[\s\S]{0,200}if \(m\.name === model \|\| !ours\.has\(m\.name\)\) continue[\s\S]{0,200}keep_alive: 0/.test(chatSrc) && /await unloadOthers\(req\.model, loaded\)/.test(chatSrc), true)
+/* Settings → "Use Ollama": "Add a switch where I can disable [the Ol]lama connection". */
+const settingsTab = readFileSync('src/renderer/src/components/SettingsTab.tsx', 'utf8')
+check('a "Use Ollama" switch in Settings, on unless turned off', /what="Use Ollama"[\s\S]{0,400}settings\.ollamaEnabled \?\? true/.test(settingsTab) && /ollamaEnabled: true,/.test(readFileSync('src/shared/defaults.ts', 'utf8')), true)
+check('off: the half-minute look does not ask Ollama', /const up = id === 'ollama' && !ollamaOn\(\) \? false : await fetch/.test(main), true)
+check('off: no warm-up, no graphics settings or restart, no report, no start', ['function warmLocal(check = false): Promise<void> {\n  if (!ollamaOn()) return', "async function useGraphics(): Promise<void> {\n  if (process.platform !== 'win32' || !ollamaOn()) return", "async function sayGraphics(model: string): Promise<void> {\n  if (process.platform !== 'win32' || !ollamaOn()) return", 'async function wakeLocal(): Promise<void> {\n  if (!ollamaOn()) {\n    localWhy = OLLAMA_OFF_WHY'].every((w) => main.includes(w)), true)
+check('turned off: what Wumpy loaded is let go, and an Ollama model swapped for the default, remembered', /async function switchOllama[\s\S]{0,600}settings\.patch\(\{ model: DEFAULT_MODEL, ollamaReturnTo: chosen \}\)[\s\S]{0,200}await unloadOurs\(\[warmed\]\)/.test(main), true)
+check('turned on: the model put back unless another was picked, then warmed', /const back = settings\.get\('ollamaReturnTo'\)\n  if \(back && settings\.get\('model'\) === DEFAULT_MODEL\) settings\.patch\(\{ model: back, ollamaReturnTo: '' \}\)[\s\S]{0,300}void warmLocal\(\)/.test(main), true)
+check('the switch is what calls it', /if \(ollamaSwitched\) void switchOllama\(next\.ollamaEnabled !== false\)/.test(main), true)
 check('a slow first look is asked again, patiently, before Ollama is started again', /async function wakeLocal[\s\S]{0,400}if \(await ollamaAnswers\(\)\)[\s\S]{0,200}const tried = startOllama/.test(main), true)
 
 console.log(failed ? `\n${failed} Ollama checks FAILED` : '\nall Ollama checks pass')

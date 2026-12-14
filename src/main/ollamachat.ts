@@ -82,6 +82,20 @@ async function unloadOthers(model: string, loaded: Loaded[]): Promise<void> {
   }
 }
 
+/** Every model Wumpy loaded, let go now: Settings → "Use Ollama" turned off. Returns their names. */
+export async function unloadOurs(also: string[] = []): Promise<string[]> {
+  const names = [...new Set([...ours, ...also.filter(Boolean)])]
+  for (const name of names)
+    await fetch(`${ollamaRoot()}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: name, keep_alive: 0 }),
+      signal: AbortSignal.timeout(10_000)
+    }).catch(() => undefined)
+  ours.clear()
+  return names
+}
+
 async function limitOf(model: string, signal?: AbortSignal | null): Promise<number | undefined> {
   if (!limits.has(model)) {
     const got = await fetch(`${ollamaRoot()}/api/show`, {
