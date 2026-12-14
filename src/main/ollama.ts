@@ -63,11 +63,10 @@ export function findOllama(
     const units = ['/etc/systemd/system/ollama.service', '/usr/lib/systemd/system/ollama.service', '/lib/systemd/system/ollama.service']
     if (units.some(exists)) return { kind: 'service', hint: 'sudo systemctl enable --now ollama' }
   }
-  const dirs = [...(env.PATH ?? '').split(platform === 'win32' ? ';' : ':'), '/usr/local/bin', '/usr/bin', '/opt/homebrew/bin', env.HOME && join(env.HOME, '.local', 'bin')]
-  const exe = platform === 'win32' ? 'ollama.exe' : 'ollama'
+  const dirs = [...(env.PATH ?? '').split(':'), '/usr/local/bin', '/usr/bin', '/opt/homebrew/bin', env.HOME && join(env.HOME, '.local', 'bin')]
   for (const dir of dirs) {
     if (!dir) continue
-    const path = join(dir, exe)
+    const path = join(dir, 'ollama')
     if (exists(path)) return { kind: 'start', command: path, args: ['serve'] }
   }
   return { kind: 'missing' }
