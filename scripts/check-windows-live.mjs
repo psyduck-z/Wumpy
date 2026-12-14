@@ -13,7 +13,7 @@
  *   node scripts/check-windows-live.mjs
  */
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -35,6 +35,7 @@ mkdirSync(userData, { recursive: true })
 const log = join(dir, 'watch.log')
 /* `--ollama=<model>`: with Ollama installed, Wumpy on that model - from Ollama not running, then again with it running. */
 const MODEL = process.argv.find((a) => a.startsWith('--ollama='))?.slice(9) ?? ''
+const NO_APP = process.argv.includes('--no-app')
 const ROUND_MS = 70_000
 
 const watcher = `
@@ -122,9 +123,10 @@ const quiet = (file, args) => {
     /* nothing to stop */
   }
 }
-const stopOllama = () => ['ollama app.exe', 'ollama.exe'].forEach((n) => quiet('taskkill', ['/IM', n, '/F']))
+const stopOllama = () => ['ollama app.exe', 'ollama.exe', 'llama-server.exe'].forEach((n) => quiet('taskkill', ['/IM', n, '/F']))
 const up = async () => fetch(`${API}/api/version`).then((r) => r.ok, () => false)
 const roots = []
+let upBeforeRestart = false
 
 /* One round: started as a login starts it, opened by a second launch, then gone. */
 async function round(what) {
@@ -142,24 +144,43 @@ async function round(what) {
 }
 
 if (MODEL) {
-  /* Installed by the workflow; the model fetched here, from Ollama's app as the Start menu starts it. */
-  if (!(await up())) spawn(join(ollamaDir, 'ollama app.exe'), [], { detached: true, stdio: 'ignore' }).unref()
+  /* Installed by the workflow; the model fetched here, from Ollama's app as the Start menu starts it.
+     --no-app: from `ollama serve` started as Wumpy started it before, detached with no console, and a
+     model loaded - the llama-server windows "D:\ollama\lib\ollama\llama..." should show here. */
+  if (NO_APP) {
+    stopOllama()
+    await wait(2000)
+    await stamp('before Wumpy: ollama serve started the old way (detached), a model loaded')
+    spawn(join(ollamaDir, 'ollama.exe'), ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  } else if (!(await up())) spawn(join(ollamaDir, 'ollama app.exe'), [], { detached: true, stdio: 'ignore' }).unref()
   for (let i = 0; i < 60 && !(await up()); i++) await wait(1000)
   const pulled = await fetch(`${API}/api/pull`, { method: 'POST', body: JSON.stringify({ model: MODEL, stream: false }) }).then((r) => r.text(), (e) => String(e))
   console.log(`Ollama ${(await up()) ? 'up' : 'NOT up'}; pull ${MODEL}: ${pulled.slice(0, 200)}`)
+  if (NO_APP) {
+    await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model: MODEL, prompt: 'hi', stream: false, options: { num_predict: 4 } }) }).catch(() => undefined)
+    await wait(3000)
+    await stamp('before Wumpy: done')
+  }
   writeFileSync(join(userData, 'settings.json'), JSON.stringify({ model: MODEL }))
   stopOllama()
   await wait(2000)
+  /* Ollama on another drive with only ollama.exe found: Wumpy starts `ollama serve` itself. */
+  if (NO_APP) renameSync(join(ollamaDir, 'ollama app.exe'), join(ollamaDir, 'ollama app.exe.off'))
   await round('Ollama not running yet, as after a reboot')
   console.log(`Ollama answering after Wumpy started it: ${await up()}`)
   /* The model unloaded, so opening Wumpy again loads it again. */
   await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model: MODEL, keep_alive: 0 }) }).catch(() => undefined)
   await wait(3000)
-  console.log(`Ollama answering before the restart round: ${await up()}`)
+  upBeforeRestart = await up()
+  console.log(`Ollama answering before the restart round: ${upBeforeRestart}`)
   await round('Ollama running, as after a restart of Wumpy')
   console.log(`Ollama answering after it: ${await up()}`)
 } else {
   await round('Wumpy')
+}
+if (NO_APP) {
+  stopOllama()
+  renameSync(join(ollamaDir, 'ollama app.exe.off'), join(ollamaDir, 'ollama app.exe'))
 }
 writeFileSync(join(dir, 'stop'), '')
 await new Promise((r) => watching.on('exit', r))
@@ -183,6 +204,7 @@ const fromWumpy = (pid) => {
 
 console.log(`\nEverything Wumpy (${roots.join(', ')}) and Ollama started, and every window and change of focus:`)
 let consoles = 0
+let before = 0
 let electron = 0
 const wrong = []
 let during = ''
@@ -191,7 +213,8 @@ for (const [time, kind, a, b, c, d] of all) {
   /* Ollama's app, started hidden or not at all: its window opening, or coming to the front, is what took the keyboard. */
   if (during && (kind === 'WINDOW' || kind === 'FRONT') && /^ollama/i.test(name.get(b) ?? '') && !/quit$/.test(during))
     wrong.push(`${time} Ollama's window ${kind === 'WINDOW' ? 'opened' : 'took the keyboard'} (${during})`)
-  if (kind === 'START' && /^ollama app/i.test(c ?? '') && fromWumpy(a) && /Ollama running/.test(during))
+  /* Only when it really was: Ollama's app here does not bring its server back after being force-closed. */
+  if (kind === 'START' && (/^ollama app/i.test(c ?? '') || (/^ollama\.exe$/i.test(c ?? '') && /\bserve\b/.test(d ?? ''))) && fromWumpy(a) && /Ollama running/.test(during) && upBeforeRestart)
     wrong.push(`${time} Wumpy started Ollama while it was running`)
   const shown = fromWumpy(a) || /ollama/i.test(c ?? '') || /ollama/i.test(name.get(b) ?? '')
   if (kind === 'START' && fromWumpy(a) && !roots.includes(a) && c?.toLowerCase() === exe.toLowerCase()) electron++
@@ -202,14 +225,17 @@ for (const [time, kind, a, b, c, d] of all) {
     const mine = fromWumpy(pid) || roots.includes(pid)
     const console_ = /ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS|PseudoConsoleWindow/.test(cls ?? '')
     /* Any new one: Ollama's, started by Wumpy or not, is what would flash. */
-    if (kind === 'WINDOW' && console_) consoles++
+    /* Any new one while Wumpy runs: Ollama's, started by Wumpy or not, is what would flash. Before it, the old way, for comparison. */
+    if (kind === 'WINDOW' && console_ && during.startsWith('before Wumpy') && !during.endsWith('done')) before++
+    else if (kind === 'WINDOW' && console_ && during) consoles++
     console.log(
       `${time}  ${kind === 'WINDOW' ? 'window ' : 'focus  '}  ${cls} "${title ?? ''}" of ${name.get(pid) ?? 'pid ' + pid}${mine ? ' (Wumpy)' : ''}${console_ ? '  <-- A CONSOLE' : ''}`
     )
   }
 }
 console.log(`\n(and ${electron} of Electron's own processes)`)
-console.log(consoles ? `\n${consoles} console window(s) appeared.` : '\nNo console window appeared.')
+if (NO_APP) console.log(`\nThe old way, before Wumpy: ${before} console window(s).`)
+console.log(consoles ? `\n${consoles} console window(s) appeared with Wumpy.` : '\nNo console window appeared with Wumpy.')
 const wumpyLog = join(userData, 'wumpy.log')
 if (existsSync(wumpyLog)) {
   console.log('\nWhat Wumpy wrote about Ollama:')

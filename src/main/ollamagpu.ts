@@ -9,10 +9,10 @@
  * turned off. Ollama is restarted only when something changed, and only the
  * server and its tray app: an `ollama run` open in a terminal is left alone.
  */
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { envChanges, parseRegEnv } from '@shared/ollamagpu'
-import { findOllama, ollamaStartEnv } from './ollama'
+import { findOllama, ollamaStartEnv, spawnOllama } from './ollama'
 
 function run(file: string, args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
@@ -77,9 +77,8 @@ export async function restartOllama(log: (line: string) => void): Promise<boolea
   ])
   await new Promise((r) => setTimeout(r, 1500))
   try {
-    const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env: ollamaStartEnv() })
+    const child = spawnOllama(found, ollamaStartEnv())
     child.on('error', (err) => log(`[wumpy] could not start Ollama again: ${err.message}`))
-    child.unref()
     log(`[wumpy] restarted Ollama so it reads them (${found.command})`)
     return true
   } catch (err) {

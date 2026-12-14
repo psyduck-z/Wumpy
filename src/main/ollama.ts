@@ -16,7 +16,7 @@
  *
  * findOllama is pure, for scripts/check-ollama.mjs.
  */
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
 import { MANAGED_ENV, freshOllamaEnv, parseRegEnv } from '@shared/ollamagpu'
@@ -34,18 +34,27 @@ export function findOllama(
   /* The platform's own paths, whatever this runs on (the check runs both everywhere). */
   const join = platform === 'win32' ? win32.join : posix.join
   if (platform === 'win32') {
-    const roots = [env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'Ollama'), env.ProgramFiles && join(env.ProgramFiles, 'Ollama')]
-    for (const root of roots) {
-      if (!root) continue
-      /* The app: tray icon and server. Hidden, as Windows starts it at login:
-         without it the app opens its window, or brings the one already open
-         to the front and takes the keyboard - "some sort of terminal just
-         flashes ... it steals my keyboard", at every start of Wumpy. */
-      const app = join(root, 'ollama app.exe')
+    /* Where the installer puts it by default, then wherever PATH has it:
+       "D:\ollama\lib\ollama\llama..." - installed on D:, found on PATH as
+       ollama.exe alone, with the app beside it never looked for. */
+    const dirs = [
+      env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'Ollama'),
+      env.ProgramFiles && join(env.ProgramFiles, 'Ollama'),
+      ...(env.PATH ?? env.Path ?? '').split(';').map((d) => d.trim().replace(/^"|"$/g, ''))
+    ].filter((d): d is string => Boolean(d))
+    /* The app: tray icon and server. Hidden, as Windows starts it at login:
+       without it the app opens its window, or brings the one already open
+       to the front and takes the keyboard - "some sort of terminal just
+       flashes ... it steals my keyboard", at every start of Wumpy. */
+    for (const dir of dirs) {
+      const app = join(dir, 'ollama app.exe')
       if (exists(app)) return { kind: 'start', command: app, args: ['hidden'] }
-      const cli = join(root, 'ollama.exe')
+    }
+    for (const dir of dirs) {
+      const cli = join(dir, 'ollama.exe')
       if (exists(cli)) return { kind: 'start', command: cli, args: ['serve'] }
     }
+    return { kind: 'missing' }
   }
   if (platform === 'darwin' && exists('/Applications/Ollama.app')) {
     return { kind: 'start', command: 'open', args: ['-g', '-a', 'Ollama'] }
@@ -105,6 +114,31 @@ export async function ollamaAnswers(ms = 5000): Promise<boolean> {
   )
 }
 
+/**
+ * Starts what findOllama found, left running after Wumpy quits.
+ *
+ * `ollama serve` on Windows not detached from a console but given one
+ * without a window, through `start /b`: detached, the server had no console
+ * at all, so every model it loaded - each llama-server it starts is a
+ * console program - got a console window of its own, in front, with the
+ * keyboard ("it says like a D drive olama/lib/olama/llama"). In the hidden
+ * console cmd has, they share it and nothing shows. cmd is gone at once;
+ * the server, started by it, is not one of Wumpy's own and outlives it.
+ */
+export function spawnOllama(found: { command: string; args: string[] }, env: Record<string, string | undefined>): ChildProcess {
+  if (process.platform === 'win32' && found.args[0] === 'serve') {
+    return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"start "" /b "${found.command}" ${found.args.join(' ')}"`], {
+      stdio: 'ignore',
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+      env
+    })
+  }
+  const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env })
+  child.unref()
+  return child
+}
+
 export function startOllama(log: (line: string) => void): { started: boolean; why: string } {
   const found = findOllama(process.platform, process.env, existsSync)
   if (found.kind === 'missing') {
@@ -121,9 +155,8 @@ export function startOllama(log: (line: string) => void): { started: boolean; wh
   }
   lastTried = Date.now()
   try {
-    const child = spawn(found.command, found.args, { detached: true, stdio: 'ignore', windowsHide: true, env: ollamaStartEnv() })
+    const child = spawnOllama(found, ollamaStartEnv())
     child.on('error', (err) => log(`[wumpy] could not start Ollama: ${err.message}`))
-    child.unref()
     log(`[wumpy] Ollama was installed but not running; started ${found.command}${found.args.length ? ' ' + found.args.join(' ') : ''}`)
     return { started: true, why: 'Ollama was not running, so Wumpy started it. Give it a few seconds, then ask again.' }
   } catch (err) {
